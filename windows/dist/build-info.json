@@ -1,9 +1,9 @@
 ﻿{
-    "version":  "1.1.5",
-    "buildId":  "1.1.5+20261016085655.b439efaa2748.src389f444dc715",
-    "builtUtc":  "2026-10-16T08:56:55Z",
-    "commit":  "b439efaa2748",
+    "version":  "1.1.7",
+    "buildId":  "1.1.7+20261128103411.b2c8c8049574.src1749ab4e32b0",
+    "builtUtc":  "2026-11-28T10:34:11Z",
+    "commit":  "b2c8c8049574",
     "dirty":  false,
-    "sourceSha256":  "389f444dc715c505f84e873d0d0a905dda781c0520fa44480e3a361514eed4ab",
-    "exeSha256":  "1E13F5A60CE90152F98FD0B52B4B3842E9902A2777C5C0390667C302318B100E"
+    "sourceSha256":  "1749ab4e32b0b19e2d3759eb844c15d5d95516f6ec7832a6f248de28bf83de8e",
+    "exeSha256":  "CDBB9CEC7F4A269C25196174B601B3717BF9B9899E19D0EC271B1C2CF4C61E32"
 }
