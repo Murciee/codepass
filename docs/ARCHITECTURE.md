@@ -21,33 +21,40 @@
 | `windows\src\IncomingDelivery.cs` | 短信规则快照、短信/邮件统一投递、历史持久化、延迟展示门禁 | 提取/过滤、去重结果、过期/删除/退出取消 |
 | `windows\src\ClipboardService.cs` | 独立消息窗口、后台 STA 写入重试、请求号、手动复制、清理计时器与释放 | 剪贴板所有权、旧请求取消、序列号保护 |
 | `windows\src\MainWindow.cs` | 主窗口共享字段、构造初始化、控件查找/事件接线、响应式布局、窗口/托盘生命周期 | 控件初始化、共享状态、窗口行为、跨页面事件 |
-| `windows\src\MainWindow.Settings.cs` | 页面切换、普通设置、短信接收关键字标签、配置读取/保存、导入导出、电脑/ntfy 连通性、手机配置生成 | 新增或修改短信/电脑接收设置、配置保存与校验 |
-| `windows\src\MainWindow.Email.cs` | 邮箱组件装配、保存/提示事件接入、应用状态转发 | 邮箱页面与主窗口的接入边界 |
-| `windows\src\EmailSettingsPage.cs` | 邮箱控件绑定、页面草稿、服务商预设、关键词、校验与可取消的连接测试 | 邮箱设置项、页面交互、连接测试生命周期 |
-| `windows\src\MainWindow.Security.cs` | 密码锁、自动锁定状态和密钥字段创建 | 密码锁、自动锁定和令牌输入 |
-| `windows\src\MainWindow.History.cs` | 记录频道筛选、历史列表、行操作菜单、单条删除、原文窗口和 toast 提示 | 记录列表、复制验证码、单条删除、原文显示和页面提示 |
+| `windows\src\MainWindow.Settings.cs` | 页面切换、短信/隐私页组件装配、配置读取/保存、导入导出、电脑/ntfy 连通性、手机配置生成 | 短信/电脑/隐私页HOST接入、配置导入导出与连通性 |
+| `windows\src\SmsSettingsPage.cs` | 短信连接、ntfy 中转、接收关键字标签栏与过滤规则组件 | 短信连接、ntfy、接收关键字与过滤设置 |
+| `windows\src\PrivacySettingsPage.cs` | 通知隐私级别与密码锁开关、操作按钮组件 | 隐私选项与密码锁控制 |
+| `windows\src\MainWindow.Email.cs` | 邮箱组件装配、立即检查与保存/提示事件接入、应用状态转发 | 邮箱页面与主窗口的接入边界 |
+| `windows\src\EmailSettingsPage.cs` | 邮箱控件绑定、内联实时状态、页面草稿、服务商预设、关键词、校验与可取消的连接测试 | 邮箱设置项、页面交互、连接测试生命周期 |
+| `windows\src\MainWindow.Security.cs` | 密码锁、自动锁定状态转交与解锁遮罩交互 | 密码锁、自动锁定与解锁流程 |
+| `windows\src\MainWindow.History.cs` | 记录频道筛选、虚拟化列表管理、行操作菜单、单条删除、原文窗口和 toast 提示 | 记录列表、复制验证码、单条删除、原文显示和页面提示 |
+| `windows\src\HistoryRowControl.cs` | 单条历史记录行控件构建、频道染色、懒加载原文工具提示与布局绑定 | 历史记录行排版与单行呈现 |
 | `windows\src\MainWindow.About.cs` | 脱敏诊断窗口、GitHub 页面、版本信息和检查更新 | 关于页、诊断预览、更新提示 |
-| `windows\src\MainWindow.Configuration.cs` | 分区草稿读取、字段错误与提交反馈 | 校验保留输入、按区提交 |
+| `windows\src\MainWindow.Configuration.cs` | 分区草稿委托读取、字段错误与提交反馈 | 校验保留输入、按区提交 |
 | `windows\src\MainWindow.Usability.cs` | 测试取消与结果版本、快捷键、紧凑布局、最新验证码卡片和合并刷新 | 交互生命周期与可访问性 |
+| `windows\src\KeywordTagBar.cs` | 关键字芯片列表渲染、展开添加框与校验回写 | 短信/邮箱接收关键字标签交互 |
+| `windows\src\DialogChrome.cs` | 统一无边框圆角 Fluent/Mica 对话框与可缩放工具窗口外壳 | 自绘弹窗与原文/诊断窗外框样式 |
 | `windows\src\SettingsCommit.cs` | 配置分区合并、后台串行队列、持久化与启动项事务 | 保留邮件水位、失败恢复、退出排空 |
 | `windows\src\MessageDelivery.cs` | 短信封装、稳定身份、ntfy 检查点与事件去重 | 双通道幂等、断线补收 |
 | `windows\src\RuntimeStatus.cs` | 连接/操作状态、临时暂停复制 | 状态展示契约 |
 | `windows\src\ConnectionProbe.cs` | 可取消的网络测试、结构化结果 | HTTP/ntfy 测试与代理一致性 |
 | `windows\src\PasswordSettingsDialog.cs` | 单窗口密码设置、修改和关闭 | 密码验证、保存失败保留原状态 |
 | `windows\src\UiAppearance.cs` | 系统高对比度模板、减少动画预处理 | 系统颜色、即时关键帧 |
-| `windows\src\MainWindow.Xaml.cs` | 主窗口运行时 XAML：全局样式、控件模板、页面布局、控件 `x:Name` | 颜色、间距、控件模板、页面布局；只改界面结构时优先看这里 |
+| `windows\src\MainWindow.Xaml.cs` | 主窗口运行时 XAML 外壳组合（引用样式与设置页面片段常量） | 窗口外壳、左侧导航、记录页与关于页 |
+| `windows\src\MainWindow.Xaml.Styles.cs` | 主窗口共享画刷、Fluent 按钮/输入框/开关/`Expander` 与导航样式常量 | 主题色、控件模板与通用样式 |
+| `windows\src\MainWindow.Xaml.Settings.cs` | 主窗口设置页与锁屏遮罩 XAML 片段常量 | 短信/邮箱/隐私页控件声明与卡片布局 |
 | `windows\src\SecretField.cs` | 令牌/授权码的掩码输入、显示切换和提交事件 | 新增或修改密钥输入行为 |
 | `windows\src\PasswordRevealer.cs` | 锁屏密码框的掩码/明文切换和同步 | 修改锁屏密码输入显示行为 |
-| `windows\src\CodepassDialog.cs` | 自绘确认/提示对话框及其按钮、控件模板和动画入口 | 修改程序内提示框外观或按钮行为 |
+| `windows\src\CodepassDialog.cs` | 自绘确认/提示对话框内容区及其按钮构造 | 修改程序内提示框内容或按钮行为 |
 | `windows\src\PasswordDialog.cs` | 设置/验证程序锁密码的对话框 | 修改密码设置/验证流程的界面 |
 | `windows\src\DisplayMotion.cs` | 对话框显示动画和显示器刷新率读取 | 修改弹窗动画或刷新率兼容性 |
 | `windows\src\Config.cs` | 配置模型、读取/保存、DPAPI 密钥保护、原子写入、旧配置兼容 | 配置字段、默认值、配置格式、保存失败恢复 |
 | `windows\src\ConfigSettings.cs` | 普通配置项元数据、默认值初始化、INI 读写、字段复制、分区合并与数值范围 | 配置共用机制；具体字段的定义在 `Config.cs` 的 `[Setting]` 上 |
 | `windows\src\History.cs` | 可见历史、单条删除/清空、过期清理、DPAPI 历史行与记录/凭据统一原子提交 | 记录上限、失败回滚、历史兼容；删除仅移除可见记录，保留接收凭据 |
 | `windows\src\ReceiptLedger.cs` | 接收去重、待确认邮件、近期凭据过期、r3/d3 序列化与回滚快照 | 去重时间窗、邮件确认、升级兼容；不独立落盘 |
-| `windows\src\EmailImap.cs` | 只读 IMAP 协议、连接/登录、文件夹、邮件头和正文解析 | IMAP 兼容性、FETCH/IDLE、MIME 或正文解析 |
-| `windows\src\EmailWatcher.cs` | 邮箱主收件箱和分类目录后台循环、重连、过滤前置检查、状态回调 | 邮箱轮询/IDLE、邮箱状态、邮箱错误处理 |
-| `windows\src\QqPopupWatcher.cs` | QQ 新邮件提醒窗口枚举和 UI Automation 标题读取 | QQ 弹窗联动、窗口轮询和兼容性 |
+| `windows\src\EmailImap.cs` | 只读 IMAP 协议、Keep-Alive/IDLE、连接/登录、文件夹、邮件头与 MIME 编码正文解析 | IMAP 兼容性、FETCH/IDLE、MIME 或正文解析 |
+| `windows\src\EmailWatcher.cs` | 邮箱主收件箱和分类目录后台循环、短片断 IDLE 唤醒、过滤前置检查、状态回调 | 邮箱轮询/IDLE、邮箱状态、邮箱错误处理 |
+| `windows\src\QqPopupWatcher.cs` | QQ 新邮件提醒窗口枚举和 Win32 `GetWindowText` 提醒标题轮询 | QQ 弹窗联动、窗口轮询和兼容性 |
 | `windows\src\CodeExtractor.cs` | 短信/邮件验证码提取、通知类短信过滤、自定义关键词和正则校验 | 验证码识别规则、过滤上限和正则超时 |
 | `windows\src\Diagnostics.cs` | 搜索匹配、脱敏诊断报告、诊断事件统计和导出 | 诊断报告字段、隐私边界、历史搜索 |
 | `windows\src\Updater.cs` | GitHub 最新版本查询和版本比较 | 检查更新地址、版本比较和更新提示 |
@@ -64,34 +71,36 @@
 
 ## MainWindow 拆分边界
 
-### `MainWindow.Xaml.cs`
+### `MainWindow.Xaml.cs`、`MainWindow.Xaml.Styles.cs`、`MainWindow.Xaml.Settings.cs`
 
-这里目前只有 `UiXaml` 常量。它仍然是 C# 代码的一部分，不是独立 `.xaml` 文件，因此：
+这里目前只有 `UiXaml`、`StylesXaml` 与 `SettingsPageXaml` 字符串常量，均是 C# 代码的一部分，不是独立 `.xaml` 文件，因此：
 
-- 不改变 XAML 内容时，运行行为和资源加载方式不变；
+- 不改变拼接后的 `UiXaml` 内容时，运行行为和资源加载方式不变；
 - `MainWindow.cs` 通过 `UiAppearance.Prepare` 适配系统外观后，以 `XamlReader.Parse` 创建根 `Grid`；静默启动延迟到首次打开托盘窗口才创建完整界面，剪贴板拥有独立消息窗口；
-- 控件的 `x:Name` 是 C# 事件接线和状态同步的契约，修改名称必须同步检查 `MainWindow.cs` 中的 `Find<T>`；
-- 只调整布局、样式或控件结构时，通常只需读 `MainWindow.Xaml.cs`，再用控件名搜索 `MainWindow.cs` 的绑定逻辑。
+- 控件的 `x:Name` 是 C# 事件接线和状态同步的契约，修改名称必须同步检查 `MainWindow.cs` 与各页面组件中的 `Find<T>` / `FindName`；
+- 只调整样式看 `MainWindow.Xaml.Styles.cs`，调整设置页布局优先看 `MainWindow.Xaml.Settings.cs`，外壳/历史页/关于页看 `MainWindow.Xaml.cs`。
 
-### `MainWindow.cs` 及功能 partial 文件
+### `MainWindow.cs`、功能 partial 与页面组件
 
 构造函数、共享字段和窗口生命周期仍在 `MainWindow.cs`；页面行为按下面的文件寻找：
 
-1. `MainWindow.cs`：构造函数与控件初始化、自动保存事件接线、响应式布局、共享窗口/托盘行为；
-2. `MainWindow.Settings.cs`：页面切换、普通设置、短信接收关键字标签、配置同步、导入导出、电脑/ntfy 测试；
-3. `MainWindow.Email.cs`：装配 `EmailSettingsPage`，接入统一保存队列、提示和状态；邮箱控件、草稿、事件、测试取消及结果版本归 `EmailSettingsPage`；
-4. `MainWindow.Security.cs`：密码锁、自动锁定和密钥字段；隐私通知选项的配置同步在 `MainWindow.Settings.cs`；
-5. `MainWindow.History.cs`：记录搜索/筛选、复制验证码、原文窗口和 toast；
-6. `MainWindow.About.cs`：脱敏诊断、GitHub 和检查更新；
-7. 独立辅助类：`SecretField.cs`、`PasswordRevealer.cs`、`CodepassDialog.cs`、`PasswordDialog.cs`、`DisplayMotion.cs`。
+1. `MainWindow.cs`：构造函数与控件初始化、响应式卡片入口、共享窗口/托盘行为；
+2. `MainWindow.Settings.cs`：页面切换（含未保存邮箱草稿提醒）、短信/隐私组件装配、配置导入导出、电脑/ntfy 测试；
+3. `SmsSettingsPage.cs`：短信连接、ntfy、接收关键字标签栏与过滤规则；
+4. `PrivacySettingsPage.cs`：通知隐私选项与密码锁控制；
+5. `MainWindow.Email.cs` & `EmailSettingsPage.cs`：邮箱设置装配、内联状态/立即检查、草稿校验、测试取消与结果版本管理；
+6. `MainWindow.Security.cs`：密码锁弹出流程、自动锁定状态同步与解锁遮罩；
+7. `MainWindow.History.cs` & `HistoryRowControl.cs`：记录搜索/筛选、虚拟化行渲染、复制验证码、圆角原文窗口和 toast；
+8. `MainWindow.About.cs`：圆角脱敏诊断窗（含复制）、GitHub 和检查更新；
+9. 独立辅助控件与对话框：`SecretField.cs`、`PasswordRevealer.cs`、`KeywordTagBar.cs`、`DialogChrome.cs`、`CodepassDialog.cs`、`PasswordDialog.cs`、`DisplayMotion.cs`。
 
 ## 常见改动的最短路径
 
 | 需求 | 先读 | 再查 |
 | --- | --- | --- |
-| 输入框/按钮间距、标签位置、窄窗口布局 | `MainWindow.Xaml.cs` | `MainWindow.cs` 中 `InitializeResponsiveForms`、`UpdateResponsiveForms` 和对应控件名 |
-| 新增一个设置项 | `Config.cs` 的 `[Setting]` | `MainWindow.Xaml.cs`；邮箱项在 `EmailSettingsPage.cs` 注册 `Bind`，其它页面仍看对应 partial 的加载/草稿入口 |
-| 修改邮箱页面交互 | `EmailSettingsPage.cs` | `MainWindow.Xaml.cs`；应用层接入看 `MainWindow.Email.cs`，收件行为看 `EmailWatcher.cs` |
+| 输入框/按钮间距、标签位置、窄窗口布局 | `MainWindow.Xaml.Styles.cs`、`MainWindow.Xaml.Settings.cs` | `MainWindow.Usability.cs` 中 `ArrangeSettingsCards`、`UpdateSettingsFieldWidth` |
+| 新增一个设置项 | `Config.cs` 的 `[Setting]` | `MainWindow.Xaml.Settings.cs`；邮箱项在 `EmailSettingsPage.cs` 注册 `Bind`，短信/隐私项看 `SmsSettingsPage.cs` / `PrivacySettingsPage.cs` |
+| 修改邮箱页面交互 | `EmailSettingsPage.cs` | `MainWindow.Xaml.Settings.cs`；应用层接入看 `MainWindow.Email.cs`，收件行为看 `EmailWatcher.cs` |
 | 新增邮箱服务或调整 IMAP 行为 | `EmailImap.cs`、`EmailWatcher.cs` | `Config.cs`、`EmailSettingsPage.cs` 的邮箱设置同步 |
 | 调整验证码识别 | `CodeExtractor.cs` | `IncomingDelivery.cs` 的短信/邮件投递点、相关回归脚本 |
 | 修改历史搜索、单条删除或清理 | `History.cs`、`MainWindow.History.cs` | `ReceiptLedger.cs` 的接收凭据、`IncomingDelivery.cs` 的延迟投递门禁；清理分钟数保存入口在 `MainWindow.cs` |

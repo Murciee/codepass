@@ -1,23 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Threading;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Interop;
-using System.Windows.Shell;
 using System.Windows.Threading;
-using MessageBox = Codepass.CodepassDialog;
 
 namespace Codepass
 {
@@ -41,7 +32,6 @@ namespace Codepass
             historyDirty = false;
             if (historyRefreshTimer != null) historyRefreshTimer.Stop();
             double offset = historyScroll == null ? 0 : historyScroll.VerticalOffset;
-            selectedRow = null;
             List<HistoryItem> visible = new List<HistoryItem>();
             int smsCount = 0, emailCount = 0;
             foreach (HistoryItem it in History.Snapshot())
@@ -103,7 +93,6 @@ namespace Codepass
         {
             CloseHistoryActions();
             if (listHost != null) listHost.ItemsSource = null;
-            selectedRow = null;
             selectedHistoryRow = null;
             historyDirty = true;
             searchChanged = false;
@@ -115,80 +104,11 @@ namespace Codepass
             historyDirty = true;
         }
 
+        // 测试和虚拟化行模板统一复用 HistoryRowControl，避免维护两套行构建逻辑。
         Border BuildRow(HistoryItem it)
         {
-            Grid g = new Grid();
-            AddCol(g, 112, false);
-            AddCol(g, 1, true);
-            AddCol(g, 100, false);
-            AddCol(g, 2, true);
-            AddCol(g, 72, false);
-
-            g.Children.Add(Cell(it.Time, 0, FgBody, false));
-            TextBlock senderCell = Cell((it.Channel == "email" ? "邮件 · " : "短信 · ") + it.Source, 1, FgBody, false);
-            senderCell.ToolTip = String.IsNullOrEmpty(it.Source) ? null : it.Source;
-            g.Children.Add(senderCell);
-            HistoryItem latest = History.LatestUnexpiredRecord(cfg.HistoryRetentionMinutes, DateTime.UtcNow);
-            Button codeCell = new Button { Content = it.Code, Foreground = object.ReferenceEquals(it, latest) ? AccentTx : FgBody, FontWeight = FontWeights.SemiBold,
-                Style = ((FrameworkElement)Content).Resources["SecondaryBtn"] as Style, Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(codeCell, 2);
-            System.Windows.Automation.AutomationProperties.SetName(codeCell, "复制此条验证码");
-            g.Children.Add(codeCell);
-              TextBlock rawCell = Cell(string.IsNullOrEmpty(it.Raw) && it.Channel == "email" ? "未保存正文" : it.Raw, 3, FgFaint, false);
-              rawCell.ToolTip = "查看原文";
-              rawCell.ToolTipOpening += delegate
-              {
-                  EnsureRawTooltip(rawCell, it);
-              };
-             ToolTipService.SetInitialShowDelay(rawCell, 300);
-             ToolTipService.SetShowDuration(rawCell, 30000);
-             rawCell.Background = Brushes.Transparent;
-             rawCell.Cursor = Cursors.Hand;
-             rawCell.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
-             {
-                 if (args.ClickCount != 2) return;
-                 ShowHistoryRaw(it);
-                 args.Handled = true;
-             };
-              g.Children.Add(rawCell);
-            Button actions = new Button { Content = "操作 ▾", Style = ((FrameworkElement)Content).Resources["SecondaryBtn"] as Style,
-                Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(actions, 4); actions.Click += delegate { ShowHistoryActions(it, actions); };
-            System.Windows.Automation.AutomationProperties.SetName(actions, "记录操作：查看原文或删除此条");
-            actions.ToolTip = "查看原文或删除这条记录";
-            g.Children.Add(actions);
-
-            Border row = new Border();
-            row.Height = 40;
-            row.Margin = new Thickness(0, 2, 0, 2);
-            row.CornerRadius = new CornerRadius(4);
-            row.Background = Brushes.Transparent;
-            row.Cursor = Cursors.Hand;
-            row.Child = g;
-            row.ToolTip = "单击验证码可复制；双击原文查看全部内容";
-
-            string code = it.Code;
-            codeCell.Cursor = Cursors.Hand;
-            codeCell.ToolTip = it.CanBeLatest ? "单击复制验证码" : "仅历史：复查/首次补查不更新最新验证码；仍可单击手动复制";
-            codeCell.Click += delegate(object s, RoutedEventArgs e)
-            {
-                if (string.IsNullOrEmpty(code) || it.IsDeleted || lockOverlay.Visibility == Visibility.Visible) return;
-                // 只复制验证码；点击“原文”等区域不再占用剪贴板（避免点击卡顿）。
-                try
-                {
-                    if (Program.Clipboard.CopyManually(code, new WindowInteropHelper(this).Handle)) ShowToast("已复制验证码 " + code);
-                    else ShowToast("复制失败，剪贴板被占用，请重试");
-                }
-                catch { ShowToast("复制失败，剪贴板被占用，请重试"); }
-            };
-            row.MouseEnter += delegate { if (row != selectedRow) row.Background = RowHover; };
-            row.MouseLeave += delegate { if (row != selectedRow) row.Background = Brushes.Transparent; };
-            row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
-            {
-                if (selectedRow != null) selectedRow.Background = Brushes.Transparent;
-                selectedRow = row;
-                row.Background = RowSel;
-            };
+            HistoryRowControl row = new HistoryRowControl { Owner = this, Item = it };
+            row.RenderNow();
             return row;
         }
 
@@ -201,7 +121,9 @@ namespace Codepass
 
         internal string HistoryPreviewText(HistoryItem item)
         {
-            string text = item == null ? "" : (item.Raw ?? "");
+            if (item == null) return "";
+            if (string.IsNullOrEmpty(item.Raw) && item.Channel == "email") return "未保存正文";
+            string text = item.Raw ?? "";
             if (text.Length <= 240) return text;
             return text.Substring(0, 240) + "…";
         }
@@ -231,13 +153,19 @@ namespace Codepass
             if (item.IsDeleted || lockOverlay.Visibility == Visibility.Visible) return;
             CloseHistoryActions();
             FrameworkElement root = (FrameworkElement)Content;
-            ContextMenu menu = new ContextMenu { Style = root.Resources["FlyoutMenu"] as Style,
-                ItemContainerStyle = root.Resources["FlyoutItem"] as Style, PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+            ContextMenu menu = new ContextMenu
+            {
+                Style = root.Resources["FlyoutMenu"] as Style,
+                ItemContainerStyle = root.Resources["FlyoutItem"] as Style,
+                PlacementTarget = anchor,
+                Placement = PlacementMode.Bottom
+            };
             MenuItem view = new MenuItem { Header = "查看原文" };
             view.Click += delegate { CloseHistoryActions(); ShowHistoryRaw(item); };
             MenuItem remove = new MenuItem { Header = "删除此条" };
             remove.Click += delegate { CloseHistoryActions(); DeleteHistoryRecord(item); };
-            menu.Items.Add(view); menu.Items.Add(remove);
+            menu.Items.Add(view);
+            menu.Items.Add(remove);
             menu.Closed += delegate { if (historyActionsMenu == menu) historyActionsMenu = null; };
             historyActionsMenu = menu;
             menu.IsOpen = true;
@@ -263,40 +191,19 @@ namespace Codepass
             catch (IOException) { ShowToast("删除失败，原记录已保留；请先解决历史保存错误"); }
         }
 
-        static void AddCol(Grid g, double width, bool star)
-        {
-            ColumnDefinition c = new ColumnDefinition();
-            if (star) c.Width = new GridLength(width > 0 ? width : 1, GridUnitType.Star);
-            else c.Width = new GridLength(width);
-            g.ColumnDefinitions.Add(c);
-        }
         static void EnsureRawTooltip(TextBlock cell, HistoryItem item)
         {
             if (cell.ToolTip is ToolTip) return;
-            cell.ToolTip = new ToolTip { MaxWidth = 560, Content = new ScrollViewer { MaxHeight = 320,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = new TextBlock { Text = HistoryRawText(item), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 } } };
-        }
-
-        static TextBlock Cell(string text, int col, Brush fg, bool bold)
-        {
-            TextBlock t = new TextBlock();
-            t.Text = text;
-            t.FontSize = 13;
-            t.Foreground = fg;
-            t.VerticalAlignment = VerticalAlignment.Center;
-            t.HorizontalAlignment = HorizontalAlignment.Center;
-            t.TextAlignment = TextAlignment.Center;
-            t.TextTrimming = TextTrimming.CharacterEllipsis;
-            if (col == 1 || col == 3)
+            cell.ToolTip = new ToolTip
             {
-                t.HorizontalAlignment = HorizontalAlignment.Stretch;
-                t.TextAlignment = col == 1 ? TextAlignment.Center : TextAlignment.Left;
-                t.Margin = new Thickness(8, 0, 8, 0);
-            }
-            if (bold) t.FontWeight = FontWeights.SemiBold;
-            Grid.SetColumn(t, col);
-            return t;
+                MaxWidth = 560,
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 320,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = new TextBlock { Text = HistoryRawText(item), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 }
+                }
+            };
         }
 
         static string HistoryRawText(HistoryItem item)
@@ -310,33 +217,60 @@ namespace Codepass
         {
             Window dialog = new Window
             {
-                Title = "记录原文", Width = 760, Height = 520, MinWidth = 480, MinHeight = 300,
-                Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                ShowInTaskbar = false, ResizeMode = ResizeMode.CanResize,
-                Background = MakeBrush(0xF3, 0xF3, 0xF3),
-                FontFamily = FontFamily, FontSize = 14, Icon = Icon
+                Title = "记录原文",
+                Width = 760,
+                Height = 520,
+                MinWidth = 480,
+                MinHeight = 300,
+                FontSize = 14
             };
-            Grid layout = new Grid { Margin = new Thickness(20) };
+            Grid layout = new Grid();
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            layout.Children.Add(new TextBlock { Text = item.Time + "  ·  " + item.Source,
-                TextWrapping = TextWrapping.Wrap, Foreground = FgBody, Margin = new Thickness(0, 0, 0, 12) });
+            DialogChrome.ApplyResizableToolWindow(dialog, layout, this, "记录原文",
+                item.Time + "  ·  " + item.Source, delegate { dialog.Close(); });
+
+            string rawText = HistoryRawText(item);
             TextBox original = new TextBox
             {
-                Name = "txtHistoryRawFull", Text = HistoryRawText(item), IsReadOnly = true,
-                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Padding = new Thickness(12), Background = Brushes.White, Foreground = FgBody,
-                BorderBrush = MakeBrush(0xDD, 0xDD, 0xDD), BorderThickness = new Thickness(1)
+                Name = "txtHistoryRawFull",
+                Text = rawText,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(20, 4, 20, 0),
+                Padding = new Thickness(12),
+                Background = Brushes.White,
+                Foreground = FgBody,
+                BorderBrush = MakeBrush(0xE0, 0xE0, 0xE0),
+                BorderThickness = new Thickness(1)
             };
-            Grid.SetRow(original, 1); layout.Children.Add(original);
-            Button close = new Button { Content = "关闭", MinWidth = 84, Height = 34,
-                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            Grid.SetRow(original, 1);
+            layout.Children.Add(original);
+
+            WrapPanel actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 12, 20, 18) };
+            Button copy = new Button { Content = "复制全文", MinWidth = 96, Height = 32 };
+            Button close = new Button { Content = "关闭", MinWidth = 84, Height = 32, Margin = new Thickness(8, 0, 0, 0) };
             FrameworkElement root = Content as FrameworkElement;
-            if (root != null) close.Style = root.Resources["SecondaryBtn"] as Style;
+            if (root != null) { copy.Style = root.Resources["SecondaryBtn"] as Style; close.Style = root.Resources["SecondaryBtn"] as Style; }
+            copy.Click += delegate
+            {
+                try
+                {
+                    if (Program.Clipboard.CopyManually(rawText, new WindowInteropHelper(dialog).Handle)) ShowToast("已复制全文");
+                    else ShowToast("复制失败，剪贴板被占用");
+                }
+                catch { ShowToast("复制失败，剪贴板被占用"); }
+            };
             close.Click += delegate { dialog.Close(); };
-            Grid.SetRow(close, 2); layout.Children.Add(close);
+            actions.Children.Add(copy);
+            actions.Children.Add(close);
+            Grid.SetRow(actions, 2);
+            layout.Children.Add(actions);
+
             dialog.Content = layout;
             dialog.PreviewKeyDown += delegate(object sender, KeyEventArgs args)
             {

@@ -1,4 +1,4 @@
-# Build SMS code -> clipboard single-file exe.
+﻿# Build SMS code -> clipboard single-file exe.
 # Fluent (Windows Store style) WPF UI; tray uses System.Windows.Forms.NotifyIcon.
 # Usage:  powershell -ExecutionPolicy Bypass -File build.ps1
 # NOTE: keep this file ASCII-only (Windows PowerShell mis-decodes UTF-8 without BOM).
@@ -71,12 +71,10 @@ function Resolve-Gac([string]$name) {
 
 $wpfNames = @('PresentationFramework', 'PresentationCore', 'WindowsBase', 'System.Xaml')
 $zipNames = @('System.IO.Compression', 'System.IO.Compression.FileSystem')
-# 邮箱授权码加密依赖默认引用的 System.Security；此处补 UIAutomation (QQ 弹窗文字读取)
-$extraNames = @('UIAutomationClient', 'UIAutomationTypes')
+# 邮箱授权码加密依赖默认引用的 System.Security
 $refs = @('System.dll', 'System.Core.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Runtime.Serialization.dll')
 foreach ($n in $wpfNames) { $refs += (Resolve-Gac $n) }
 foreach ($n in $zipNames) { $refs += (Resolve-Gac $n) }
-foreach ($n in $extraNames) { $refs += (Resolve-Gac $n) }
 $refArg = '/reference:' + ($refs -join ',')
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null

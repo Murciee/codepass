@@ -501,7 +501,51 @@ Assert 'ui:email-test-result-label-present' ($null -ne $window.Content.FindName(
 $cfg.EmailEnabled=$true
 [void](Call $windowType 'UpdateEmailStatus' $window @())
 Assert 'ui:qq-status-follows-configuration' ($window.Content.FindName('lblQqStatus').Text.Length -gt 0)
+$emailRuntime=$window.Content.FindName('lblEmailRuntime')
+$emailCheckNow=$window.Content.FindName('btnEmailCheckNow')
+Assert 'ui:email-runtime-inline-controls-present' ($null -ne $emailRuntime -and $null -ne $emailCheckNow -and $emailRuntime.Text.Length -gt 0)
 $cfg.EmailEnabled=$false
+
+# Google recovery email / G- prefix / Traditional Chinese / RFC 2047 multi-word UTF-8 / IDLE slice
+Assert 'idle:slice-clamped' ((Call $watcher 'IdleSliceDurationMs' $null @(5)) -eq 15000 -and (Call $watcher 'IdleSliceDurationMs' $null @(25)) -eq 25000 -and (Call $watcher 'IdleSliceDurationMs' $null @(120)) -eq 60000)
+
+$splitSubjectText = ([char]0x9A8C).ToString() + ([char]0x8BC1) + ([char]0x7801)
+$splitBytes = [System.Text.Encoding]::UTF8.GetBytes($splitSubjectText)
+$part1 = [Convert]::ToBase64String($splitBytes, 0, 4)
+$part2 = [Convert]::ToBase64String($splitBytes, 4, $splitBytes.Length - 4)
+$decodedSplit = Call $mime 'DecodeWords' $null @('=?UTF-8*zh-CN?B?' + $part1 + '?= =?UTF-8?B?' + $part2 + '?=')
+Assert 'mime:rfc2231-and-adjacent-utf8-split' ($decodedSplit -eq $splitSubjectText)
+
+$mailRulesType = $asm.GetType('Codepass.MailRules')
+$defaultKeywords = $configType.GetField('DefaultEmailKeywords', $flags).GetValue($null)
+$tradCodeWord = ([char]0x9A57).ToString() + ([char]0x8B49) + ([char]0x78BC)
+$tradEmailTitle = 'Google ' + $tradCodeWord
+Assert 'rules:google-and-traditional-subject-match' ((Call $mailRulesType 'SubjectMatches' $null @('Verify your email address', $defaultKeywords)) -and (Call $mailRulesType 'SubjectMatches' $null @($tradEmailTitle, $defaultKeywords)))
+
+$googleRecoveryBody = "Google Verification Code`r`nDear Google User,`r`nWe received a request to access your Google Account 12345678@qq.com through your email address. Your Google verification code is:`r`n920160`r`nIf you did not request this code, someone may be trying to access 12345678@qq.com."
+$googleRecovered = Call $extractor 'Extract' $null @($googleRecoveryBody, 4, 8)
+Assert 'extractor:google-recovery-email-code' ($googleRecovered -eq '920160')
+Assert 'extractor:email-address-digits-excluded' ($null -eq (Call $extractor 'Extract' $null @('Your request for 12345678@qq.com has code', 4, 8)))
+Assert 'extractor:g-prefix-code' ((Call $extractor 'Extract' $null @('G-920160 is your Google verification code.', 4, 8)) -eq '920160')
+
+$vectorFile = Join-Path $PSScriptRoot 'code-extractor-vectors.tsv'
+$vectorsOk = Test-Path $vectorFile
+if($vectorsOk) {
+    foreach($line in Get-Content -Path $vectorFile -Encoding UTF8) {
+        if([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
+        $parts = $line.Split("`t")
+        if($parts.Count -lt 5) { continue }
+        $vMin = [int]$parts[1]; $vMax = [int]$parts[2]; $vExpected = $parts[3]
+        $vInput = [regex]::Unescape($parts[4])
+        $rawActual = Call $extractor 'Extract' $null @($vInput, $vMin, $vMax)
+        $actual = if($null -eq $rawActual) { 'NONE' } else { [string]$rawActual }
+        if($actual -ne $vExpected) {
+            Write-Output ('VECTOR MISMATCH [' + $parts[0] + ']: expected=[' + $vExpected + '] actual=[' + $actual + ']')
+            $vectorsOk = $false
+        }
+    }
+}
+Assert 'extractor:shared-vector-suite' $vectorsOk
 # Render only synthetic rows, disabling startup opacity animation.
 $window.Content.Opacity=1
 $window.Content.Measure((New-Object Windows.Size(960,560)))

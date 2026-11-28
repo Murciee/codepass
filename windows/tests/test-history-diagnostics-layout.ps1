@@ -1,14 +1,32 @@
-# Synthetic fixtures only. No original config, history or log is read.
+﻿# Synthetic fixtures only. No original config, history or log is read.
 param([string]$ExePath = (Join-Path $PSScriptRoot '..\dist\codepass.exe'), [string]$FixtureDirectory = '', [string]$EvidenceDirectory = '')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Xaml
 [Windows.Media.RenderOptions]::ProcessRenderMode=[Windows.Interop.RenderMode]::SoftwareOnly
 Add-Type -ReferencedAssemblies @([Windows.Window].Assembly.Location,[Windows.Media.Visual].Assembly.Location,[Windows.DependencyObject].Assembly.Location,[System.Xaml.XamlReader].Assembly.Location) -TypeDefinition @'
+using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 public static class LayoutCapture {
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct MINMAXINFO { public POINT ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize; }
+    public static void AllowAnySize(Window window) {
+        HwndSource src = (HwndSource)PresentationSource.FromVisual(window);
+        if (src == null) return;
+        src.AddHook(delegate(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) {
+            if (msg == 0x0024) {
+                MINMAXINFO mmi = (MINMAXINFO)Marshal.PtrToStructure(lParam, typeof(MINMAXINFO));
+                if (mmi.ptMaxTrackSize.x < 4096) mmi.ptMaxTrackSize.x = 4096;
+                if (mmi.ptMaxTrackSize.y < 4096) mmi.ptMaxTrackSize.y = 4096;
+                Marshal.StructureToPtr(mmi, lParam, false);
+            }
+            return IntPtr.Zero;
+        });
+    }
     public static bool Save(Visual visual, int width, int height, string path) {
         RenderTargetBitmap bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
@@ -159,6 +177,7 @@ AddRecord 'email' 'OtherService' '161803' ''
 $window=$windowType.GetConstructor($flags,$null,[Type[]]@($configType,[string]),$null).Invoke([object[]]@($cfg.PSObject.BaseObject,[string]$configPath))
 $window.ShowActivated=$false
 $window.Show(); Pump
+[LayoutCapture]::AllowAnySize($window)
 $content=$window.Content; $search=$content.FindName('txtHistorySearch'); $list=$content.FindName('listHost')
 Assert 'history:default-all-channels' ($list.Children.Count -eq 3)
 Assert 'history:removed-status-and-setup-controls' ($null -eq $content.FindName('receiveStatusPanel') -and $null -eq $content.FindName('firstRunActions') -and $null -eq $content.FindName('btnSetupSms') -and $null -eq $content.FindName('btnSetupEmail'))

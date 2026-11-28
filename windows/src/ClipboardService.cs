@@ -39,11 +39,10 @@ namespace Codepass
 
         public void Dispose()
         {
-            lock (Config.SaveGate)
             lock (writeGate)
             {
                 if (disposed) return;
-                disposed = true; ++clipboardRequest;
+                disposed = true; Interlocked.Increment(ref clipboardRequest);
                 if (clearTimer != null) { clearTimer.Stop(); clearTimer = null; }
                 if (clipboardHost != null) { clipboardHost.Dispose(); clipboardHost = null; }
                 clipboardOwner = IntPtr.Zero;
@@ -52,11 +51,10 @@ namespace Codepass
 
         internal bool CopyManually(string text, IntPtr owner)
         {
-            lock (Config.SaveGate)
             lock (writeGate)
             {
                 if (disposed) return false;
-                ++clipboardRequest;
+                Interlocked.Increment(ref clipboardRequest);
                 if (clearTimer != null) { clearTimer.Stop(); clearTimer = null; }
                 uint sequence; string error;
                 bool success = WriteClipboard(text, owner, out sequence, out error);
@@ -68,11 +66,10 @@ namespace Codepass
         internal void StartClipboardWrite(string code, string text, bool notify, Func<bool> canCommit, bool emailChannel)
         {
             long request; IntPtr owner;
-            lock (Config.SaveGate)
             lock (writeGate)
             {
                 if (disposed) return;
-                request = ++clipboardRequest; owner = clipboardOwner;
+                request = Interlocked.Increment(ref clipboardRequest); owner = clipboardOwner;
                 RuntimeStatus.Clipboard = "正在复制"; statusChanged();
             }
             Thread worker = new Thread(delegate()
@@ -87,10 +84,9 @@ namespace Codepass
                     string error = null;
                     try
                     {
-                        lock (Config.SaveGate)
                         lock (writeGate)
                         {
-                            if (request != clipboardRequest || (canCommit != null && !canCommit()))
+                            if (request != Interlocked.Read(ref clipboardRequest) || (canCommit != null && !canCommit()))
                             { CompleteClipboardCancellation(request); return; }
                             if (WriteClipboard(code, owner, out sequence, out error)) ok = true;
                         }
@@ -115,15 +111,12 @@ namespace Codepass
                     {
                         try
                         {
-                            lock (Config.SaveGate)
-                            {
-                                if (request != Interlocked.Read(ref clipboardRequest)) return;
-                                CompleteClipboardClear(ok, sequence, request);
-                                RuntimeStatus.Clipboard = ok ? "已复制" : "复制失败，可手动重试";
-                                statusChanged();
-                                if (canCommit != null && !canCommit()) return;
-                                if (notify) completed(ok, code, text, emailChannel);
-                            }
+                            if (request != Interlocked.Read(ref clipboardRequest)) return;
+                            CompleteClipboardClear(ok, sequence, request);
+                            RuntimeStatus.Clipboard = ok ? "已复制" : "复制失败，可手动重试";
+                            statusChanged();
+                            if (canCommit != null && !canCommit()) return;
+                            if (notify) completed(ok, code, text, emailChannel);
                         }
                         catch (Exception e) { Log.Write("ui error: " + e.Message); }
                     }));
@@ -135,7 +128,7 @@ namespace Codepass
 
         internal void CompleteClipboardCancellation(long request)
         {
-            lock (Config.SaveGate)
+            lock (writeGate)
             {
                 if (request != Interlocked.Read(ref clipboardRequest)) return;
                 RuntimeStatus.Clipboard = "复制已取消"; statusChanged();
@@ -144,7 +137,7 @@ namespace Codepass
 
         internal void CompleteClipboardClear(bool succeeded, uint sequence, long request)
         {
-            lock (Config.SaveGate)
+            lock (writeGate)
             {
                 if (succeeded && request == Interlocked.Read(ref clipboardRequest) && configuration().AutoClearSeconds > 0)
                     ScheduleClear(sequence, request);
@@ -154,16 +147,16 @@ namespace Codepass
         void ScheduleClear(uint sequence, long request)
         {
             if (clearTimer != null) { clearTimer.Stop(); clearTimer = null; }
-            if (configuration().AutoClearSeconds <= 0) return;
+            int clearSeconds = configuration().AutoClearSeconds;
+            if (clearSeconds <= 0) return;
             DispatcherTimer timer = new DispatcherTimer(); clearTimer = timer;
-            timer.Interval = TimeSpan.FromSeconds(configuration().AutoClearSeconds);
+            timer.Interval = TimeSpan.FromSeconds(clearSeconds);
             timer.Tick += delegate
             {
                 timer.Stop(); if (clearTimer == timer) clearTimer = null;
-                lock (Config.SaveGate)
                 lock (writeGate)
                 {
-                    if (request != clipboardRequest || sequence == 0 || GetClipboardSequenceNumber() != sequence) return;
+                    if (request != Interlocked.Read(ref clipboardRequest) || sequence == 0 || GetClipboardSequenceNumber() != sequence) return;
                     if (!OpenClipboard(clipboardOwner)) return;
                     try { if (GetClipboardSequenceNumber() == sequence) EmptyClipboard(); }
                     finally { CloseClipboard(); }

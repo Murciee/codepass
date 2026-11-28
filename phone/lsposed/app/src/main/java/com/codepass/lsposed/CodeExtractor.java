@@ -19,12 +19,19 @@ public final class CodeExtractor {
         }
 
         String bounds = "[0-9]{" + min + "," + max + "}";
+        String keywords = "(验证码|驗證碼|校验码|校驗碼|安全代码|安全碼|安全码|动态码|動態碼|动态密码|一次性密码|一次性密碼|确认码|確認碼|verification\\s*code|security\\s*code|one[-\\s]*time\\s*(?:code|password)|confirmation\\s*code|sign[-\\s]*in\\s*code|single[-\\s]*use\\s*code|google\\s*code|code|otp)";
         Pattern keyword = Pattern.compile(
-                "(?i)(验证码|校验码|动态码|动态密码|verification\\s*code|code|otp)"
-                        + "[^0-9]{0,12}(" + bounds + ")");
+                "(?i)" + keywords + "[^0-9]{0,12}(?:G-)?(" + bounds + ")(?![0-9])");
         Matcher first = keyword.matcher(text);
         if (first.find()) {
             return first.group(2);
+        }
+
+        Pattern leading = Pattern.compile(
+                "(?i)(?:^|[^0-9A-Za-z])(?:G-)?(" + bounds + ")(?![0-9])\\s*(?:is\\b|是|為|为)[^\\r\\n]{0,40}?" + keywords);
+        Matcher second = leading.matcher(text);
+        if (second.find()) {
+            return second.group(1);
         }
 
         Matcher fallback = Pattern.compile("(^|[^0-9])(" + bounds + ")([^0-9]|$)").matcher(text);

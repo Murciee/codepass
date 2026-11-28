@@ -75,6 +75,11 @@ namespace Codepass
         { latestReceipt = string.IsNullOrEmpty(code) ? null : new LatestReceipt(code, emailChannel, DateTime.UtcNow.Ticks); }
         internal static LatestReceipt GetLatestReceipt()
         {
+            LatestReceipt current = latestReceipt;
+            Config c = cfg;
+            if (current == null || c == null || c.HistoryRetentionMinutes <= 0
+                || current.ReceivedUtcTicks >= DateTime.UtcNow.AddMinutes(-c.HistoryRetentionMinutes).Ticks)
+                return current;
             lock (Config.SaveGate)
             {
                 if (cfg != null) ExpireLatestReceipt(cfg.HistoryRetentionMinutes, DateTime.UtcNow);

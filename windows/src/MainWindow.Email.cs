@@ -16,6 +16,7 @@ namespace Codepass
             emailPage.ToastRequested += ShowToast;
             emailPage.FeedbackRequested += delegate(string text) { SettingsFeedback(text, false); };
             emailPage.SimulateRequested += delegate { SimulateTestMessage(true); };
+            emailPage.CheckNowRequested += delegate { EmailWatcher.RequestRecentCheck(); ShowToast("已请求立即检查邮箱并复查近 30 分钟邮件"); };
             emailPage.AttachMultilineScrolling(ScrollMultilineTextBox);
         }
 

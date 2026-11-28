@@ -9,7 +9,6 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Windows.Automation;
 using System.Windows.Forms;
 
 namespace Codepass
@@ -208,40 +207,6 @@ namespace Codepass
                 || name.Equals("QQNT", StringComparison.OrdinalIgnoreCase);
         }
 
-        // ---------- 弹窗文字 ----------
-
-        static string ReadWindowText(IntPtr hwnd)
-        {
-            StringBuilder sb = new StringBuilder();
-            try
-            {
-                AutomationElement root = AutomationElement.FromHandle(hwnd);
-                if (root != null)
-                {
-                    AppendName(sb, root);
-                    AutomationElementCollection all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
-                    int count = Math.Min(all.Count, 120);
-                    for (int i = 0; i < count; i++) AppendName(sb, all[i]);
-                }
-            }
-            catch { }
-            if (sb.Length == 0)
-            {
-                try
-                {
-                    int len = GetWindowTextLength(hwnd);
-                    if (len > 0)
-                    {
-                        StringBuilder title = new StringBuilder(len + 1);
-                        GetWindowText(hwnd, title, title.Capacity);
-                        sb.Append(title);
-                    }
-                }
-                catch { }
-            }
-            return sb.ToString().Trim();
-        }
-
         static string ReadWindowTitle(IntPtr hwnd)
         {
             int length = Math.Min(256, GetWindowTextLength(hwnd));
@@ -249,21 +214,6 @@ namespace Codepass
             StringBuilder title = new StringBuilder(length + 1);
             GetWindowText(hwnd, title, title.Capacity);
             return title.ToString();
-        }
-
-        static void AppendName(StringBuilder sb, AutomationElement element)
-        {
-            try
-            {
-                string name = element.Current.Name;
-                if (string.IsNullOrEmpty(name)) return;
-                name = name.Trim();
-                if (name.Length == 0) return;
-                if (sb.Length > 0 && sb.ToString().IndexOf(name, StringComparison.Ordinal) >= 0) return;
-                if (sb.Length > 0) sb.Append('\n');
-                sb.Append(name);
-            }
-            catch { }
         }
 
         // ---------- Win32 ----------

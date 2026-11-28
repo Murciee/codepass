@@ -93,6 +93,8 @@ namespace Codepass
                 }
                 tcp.EndConnect(ar);
             }
+            tcp.NoDelay = true;
+            EnableKeepAlive(tcp.Client);
             SslStream ssl = new SslStream(tcp.GetStream(), false);
             ssl.ReadTimeout = timeoutMs;
             ssl.WriteTimeout = timeoutMs;
@@ -224,11 +226,6 @@ namespace Codepass
             return list;
         }
 
-        public byte[] FetchHeader(long uid)
-        {
-            return FetchLiteral(uid, "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)]");
-        }
-
         // SINCE 按日期粗筛；调用方再用 INTERNALDATE 严格筛选近 30 分钟。
         public List<long> SearchRecentUids(DateTimeOffset since, int cap)
         {
@@ -300,17 +297,19 @@ namespace Codepass
 
         public string FetchText(long uid)
         {
-            return FetchTextCore(uid, null);
+            return FetchTextCore(uid, null, null);
         }
 
         public bool LastTextTruncated { get; private set; }
 
         public string FetchTextForCode(long uid, int min, int max)
         {
-            return FetchTextCore(uid, delegate(string text) { return CodeExtractor.ExtractExplicit(text, min, max) != null; });
+            return FetchTextCore(uid,
+                delegate(string text) { return CodeExtractor.ExtractExplicit(text, min, max) != null; },
+                delegate(string text) { return CodeExtractor.Extract(text, min, max) != null; });
         }
 
-        string FetchTextCore(long uid, Func<string, bool> containsCode)
+        string FetchTextCore(long uid, Func<string, bool> containsExplicit, Func<string, bool> containsFallback)
         {
             LastTextTruncated = false;
             string response;
@@ -321,8 +320,8 @@ namespace Codepass
                 throw;
             }
             List<TextSection> sections = ParseTextSections(response);
-            string firstText = "";
-            bool firstTruncated = false;
+            string firstText = "", fallbackText = "";
+            bool firstTruncated = false, fallbackTruncated = false;
             int count = 0;
             foreach (TextSection section in sections)
             {
@@ -340,8 +339,11 @@ namespace Codepass
                 text = LimitTextForExtraction(text, 20000);
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 if (firstText.Length == 0) { firstText = text; firstTruncated = truncated; }
-                if (containsCode == null || containsCode(text)) { LastTextTruncated = truncated; return text; }
+                if (containsExplicit == null || containsExplicit(text)) { LastTextTruncated = truncated; return text; }
+                if (fallbackText.Length == 0 && containsFallback != null && containsFallback(text))
+                { fallbackText = text; fallbackTruncated = truncated; }
             }
+            if (fallbackText.Length > 0) { LastTextTruncated = fallbackTruncated; return fallbackText; }
             LastTextTruncated = firstTruncated;
             return firstText;
         }
@@ -452,12 +454,6 @@ namespace Codepass
                     if (StructureString(parameters, i).Equals("CHARSET", StringComparison.OrdinalIgnoreCase)) charset = StructureString(parameters, i + 1);
             result.Add(new TextSection { Section = prefix.Length == 0 ? "1" : prefix, Charset = charset,
                 Transfer = StructureString(part, 5), Html = subtype.Equals("HTML", StringComparison.OrdinalIgnoreCase) });
-        }
-
-        public byte[] FetchFull(long uid)
-        {
-            // 只取前 512KB，防止超大附件邮件拖慢解析；验证码邮件正文远小于此。
-            return FetchLiteral(uid, "BODY.PEEK[]<0.512000>");
         }
 
         byte[] FetchLiteral(long uid, string spec)
@@ -768,6 +764,19 @@ namespace Codepass
             return false;
         }
 
+        static void EnableKeepAlive(Socket socket)
+        {
+            try
+            {
+                byte[] keepAlive = new byte[12];
+                BitConverter.GetBytes((uint)1).CopyTo(keepAlive, 0);
+                BitConverter.GetBytes((uint)45000).CopyTo(keepAlive, 4);
+                BitConverter.GetBytes((uint)10000).CopyTo(keepAlive, 8);
+                socket.IOControl(IOControlCode.KeepAliveValues, keepAlive, null);
+            }
+            catch { }
+        }
+
         static string Clip(string value)
         {
             string s = (value ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
@@ -830,163 +839,56 @@ namespace Codepass
             return result;
         }
 
-        /// <summary>解码 MIME 编码词（=?UTF-8?B?...?= / =?...?Q?...?=）。</summary>
+        /// <summary>解码 MIME 编码词（=?UTF-8?B?...?= / =?...?Q?...?=）；相邻同字符集编码词合并字节后解码。</summary>
         public static string DecodeWords(string value)
         {
             if (string.IsNullOrEmpty(value) || value.IndexOf("=?", StringComparison.Ordinal) < 0) return value ?? "";
             MatchCollection matches = Regex.Matches(value, "=\\?([^?\\s]+)\\?([bBqQ])\\?(.*?)\\?=", RegexOptions.Singleline);
             if (matches.Count == 0) return value;
             StringBuilder sb = new StringBuilder();
+            MemoryStream pendingBytes = new MemoryStream();
+            string pendingCharset = null;
             int last = 0;
             bool hasPrev = false;
+            Action flushPending = delegate
+            {
+                if (pendingBytes.Length == 0) { pendingCharset = null; return; }
+                sb.Append(CharsetEncoding(pendingCharset).GetString(pendingBytes.ToArray()));
+                pendingBytes.SetLength(0);
+                pendingCharset = null;
+            };
             foreach (Match m in matches)
             {
                 string gap = value.Substring(last, m.Index - last);
-                if (!(hasPrev && gap.Trim().Length == 0)) sb.Append(gap);
-                string charset = m.Groups[1].Value;
+                if (!(hasPrev && gap.Trim().Length == 0))
+                {
+                    flushPending();
+                    sb.Append(gap);
+                }
+                string charset = NormalizeCharset(m.Groups[1].Value);
                 string kind = m.Groups[2].Value;
                 string data = m.Groups[3].Value;
-                Encoding enc = CharsetEncoding(charset);
+                if (pendingCharset != null && !string.Equals(pendingCharset, charset, StringComparison.OrdinalIgnoreCase))
+                    flushPending();
                 try
                 {
-                    if (kind.Equals("B", StringComparison.OrdinalIgnoreCase))
-                        sb.Append(enc.GetString(Convert.FromBase64String(data)));
-                    else
-                        sb.Append(enc.GetString(QpDecode(Latin1Bytes(data.Replace('_', ' ')))));
+                    byte[] chunk = kind.Equals("B", StringComparison.OrdinalIgnoreCase)
+                        ? Convert.FromBase64String(data)
+                        : QpDecode(Latin1Bytes(data.Replace('_', ' ')));
+                    pendingCharset = charset;
+                    pendingBytes.Write(chunk, 0, chunk.Length);
                 }
-                catch { sb.Append(data); }
+                catch
+                {
+                    flushPending();
+                    sb.Append(data);
+                }
                 last = m.Index + m.Length;
                 hasPrev = true;
             }
+            flushPending();
             sb.Append(value.Substring(last));
             return sb.ToString();
-        }
-
-        /// <summary>把整封邮件正文转成纯文本（优先 text/plain，其次 text/html 去标签）。</summary>
-        public static string ExtractText(byte[] raw)
-        {
-            try
-            {
-                if (raw == null || raw.Length == 0) return "";
-                string all = Latin1(raw);
-                int split = all.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-                int skip = 4;
-                if (split < 0)
-                {
-                    split = all.IndexOf("\n\n", StringComparison.Ordinal);
-                    skip = 2;
-                }
-                if (split < 0) return "";
-                string headers = all.Substring(0, split);
-                string body = all.Substring(split + skip);
-                string text = TextFromPart(headers, Latin1Bytes(body), 0);
-                return text ?? "";
-            }
-            catch { return ""; }
-        }
-
-        static string TextFromPart(string headers, byte[] body, int depth)
-        {
-            if (depth > 8 || body.Length > 1024 * 1024) return null;
-            string disposition = HeaderValue(headers, "Content-Disposition") ?? "";
-            if (disposition.IndexOf("attachment", StringComparison.OrdinalIgnoreCase) >= 0
-                || CTypeParam(disposition, "filename") != null) return null;
-            string ctype = HeaderValue(headers, "Content-Type") ?? "";
-            string subtype = SubtypeOf(ctype);
-            string boundary = CTypeParam(ctype, "boundary");
-            string charset = CTypeParam(ctype, "charset");
-            if (CTypeParam(ctype, "name") != null || subtype.Equals("message/rfc822", StringComparison.OrdinalIgnoreCase)) return null;
-
-            if (subtype.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrEmpty(boundary))
-            {
-                string plain = null, html = null;
-                foreach (Part part in SplitParts(body, boundary))
-                {
-                    string ps = SubtypeOf(HeaderValue(part.Headers, "Content-Type") ?? "");
-                    string pd = HeaderValue(part.Headers, "Content-Disposition") ?? "";
-                    if (pd.IndexOf("attachment", StringComparison.OrdinalIgnoreCase) >= 0
-                        || CTypeParam(pd, "filename") != null || CTypeParam(HeaderValue(part.Headers, "Content-Type"), "name") != null
-                        || ps.Equals("message/rfc822", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (ps.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string nested = TextFromPart(part.Headers, part.Body, depth + 1);
-                        if (nested != null && nested.Length > 0)
-                        {
-                            if (plain == null) plain = nested;
-                        }
-                        continue;
-                    }
-                    byte[] cooked = DecodeTransfer(part.Body, HeaderValue(part.Headers, "Content-Transfer-Encoding"));
-                    string text = CharsetEncoding(CTypeParam(HeaderValue(part.Headers, "Content-Type") ?? "", "charset")).GetString(cooked);
-                    if (ps.Length == 0 || ps.Equals("text/plain", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (plain == null) plain = text;
-                    }
-                    else if (ps.Equals("text/html", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (html == null) html = StripHtml(text);
-                    }
-                }
-                if (plain != null && plain.Trim().Length > 0) return plain;
-                if (html != null && html.Trim().Length > 0) return html;
-                return plain ?? html ?? "";
-            }
-
-            byte[] bodyCooked = DecodeTransfer(body, HeaderValue(headers, "Content-Transfer-Encoding"));
-            string raw = CharsetEncoding(charset).GetString(bodyCooked);
-            if (subtype.Equals("text/html", StringComparison.OrdinalIgnoreCase)) return StripHtml(raw);
-            if (subtype.Length == 0 || subtype.StartsWith("text/", StringComparison.OrdinalIgnoreCase)) return raw;
-            return "";
-        }
-
-        sealed class Part
-        {
-            public string Headers = "";
-            public byte[] Body = new byte[0];
-        }
-
-        static List<Part> SplitParts(byte[] body, string boundary)
-        {
-            List<Part> parts = new List<Part>();
-            if (boundary.Length > 256) return parts;
-            string s = Latin1(body);
-            string marker = "--" + boundary;
-            int pos = s.IndexOf(marker, StringComparison.Ordinal);
-            while (pos >= 0)
-            {
-                int start = pos + marker.Length;
-                if (start + 1 < s.Length && s[start] == '-' && s[start + 1] == '-') break;
-                if (start < s.Length && s[start] == '\r') start++;
-                if (start < s.Length && s[start] == '\n') start++;
-                int next = s.IndexOf(marker, start, StringComparison.Ordinal);
-                int end = next < 0 ? s.Length : next;
-                string chunk = s.Substring(start, end - start);
-                chunk = chunk.TrimEnd('\r', '\n');
-                int idx = chunk.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-                int skip = 4;
-                if (idx < 0)
-                {
-                    idx = chunk.IndexOf("\n\n", StringComparison.Ordinal);
-                    skip = 2;
-                }
-                Part part = new Part();
-                if (idx < 0) part.Headers = chunk;
-                else
-                {
-                    part.Headers = chunk.Substring(0, idx);
-                    part.Body = Latin1Bytes(chunk.Substring(idx + skip));
-                }
-                parts.Add(part);
-                if (parts.Count >= 128) break;
-                pos = next;
-            }
-            return parts;
-        }
-
-        static byte[] DecodeTransfer(byte[] body, string cte)
-        {
-            return DecodeTransfer(body, cte, false);
         }
 
         static byte[] DecodeTransfer(byte[] body, string cte, bool partial)
@@ -1051,32 +953,25 @@ namespace Codepass
             return b - (byte)'a' + 10;
         }
 
-        static string SubtypeOf(string ctype)
-        {
-            if (string.IsNullOrEmpty(ctype)) return "";
-            int semi = ctype.IndexOf(';');
-            string head = (semi < 0 ? ctype : ctype.Substring(0, semi)).Trim();
-            return head.ToLowerInvariant();
-        }
-
-        static string CTypeParam(string ctype, string name)
-        {
-            if (string.IsNullOrEmpty(ctype)) return null;
-            Match m = Regex.Match(ctype, name + "\\s*=\\s*(\"([^\"]*)\"|([^;\\s]+))", RegexOptions.IgnoreCase);
-            if (!m.Success) return null;
-            return m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
-        }
-
         static Encoding CharsetEncoding(string charset)
         {
-            if (!string.IsNullOrEmpty(charset))
+            string name = NormalizeCharset(charset);
+            if (name.Length > 0)
             {
-                string name = charset.Trim().Trim('"', '\'');
                 try { return Encoding.GetEncoding(name); } catch { }
                 string lower = name.ToLowerInvariant();
                 if (lower.Contains("gb")) { try { return Encoding.GetEncoding("GBK"); } catch { } }
             }
             return Encoding.UTF8;
+        }
+
+        static string NormalizeCharset(string charset)
+        {
+            if (string.IsNullOrEmpty(charset)) return "";
+            string name = charset.Trim().Trim('"', '\'');
+            int star = name.IndexOf('*');
+            if (star >= 0) name = name.Substring(0, star);
+            return name.Trim();
         }
 
         /// <summary>HTML 转纯文本：去掉脚本/样式，块元素换行，实体解码。</summary>

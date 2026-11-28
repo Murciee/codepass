@@ -86,8 +86,10 @@ namespace Codepass
         public bool EmailPasswordRequired;
         [Setting("email_poll_seconds", SettingsSection.EmailRules, 30, 10, 600)]
         public int EmailPollSeconds;
+        public const string LegacyDefaultEmailKeywords = "验证码\n校验码\n安全代码\n安全码\n动态码\nverification code\nsecurity code\none-time code\nOTP";
+        public const string DefaultEmailKeywords = "验证码\n校验码\n安全代码\n安全码\n动态码\n一次性密码\n确认码\n验证您的\nverification code\nsecurity code\none-time code\nconfirmation code\nsign-in code\nsingle-use code\nGoogle code\nVerify your\nOTP";
         // 命中任意一行才会读取邮件正文；其它邮件不下载正文、不改动已读状态。
-        [Setting("email_keywords_b64", SettingsSection.EmailRules, "验证码\n校验码\n安全代码\n安全码\n动态码\nverification code\nsecurity code\none-time code\nOTP", Base64 = true)]
+        [Setting("email_keywords_b64", SettingsSection.EmailRules, DefaultEmailKeywords, Base64 = true)]
         public string EmailKeywords;
         // 每行一个完整邮箱或完整域名；留空表示不限发件人。
         [Setting("email_senders_b64", SettingsSection.EmailRules, "", Base64 = true)]
@@ -252,6 +254,7 @@ namespace Codepass
             if (!sendersValid && strict) throw new FormatException("邮箱发件人规则无效：" + mailRuleError);
             if (!keywordsValid || !sendersValid) c.EmailEnabled = false;
             if (keywordsValid) c.EmailKeywords = normalizedKeywords;
+            if (!strict && c.EmailKeywords == LegacyDefaultEmailKeywords) c.EmailKeywords = DefaultEmailKeywords;
             if (sendersValid) c.EmailSenders = normalizedSenders;
             if (c.EmailAuth == null) c.EmailAuth = "";
             if (legacyEmailMode != "password")

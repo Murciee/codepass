@@ -387,17 +387,23 @@ namespace Codepass
             }
         }
 
+        internal static int IdleSliceDurationMs(int pollSeconds)
+        {
+            return Math.Min(60, Math.Max(15, ConfigSettings.Clamp("email_poll_seconds", pollSeconds))) * 1000;
+        }
+
         static void IdleLoop(Imap imap, ref long water, int gen, Config identity, Mailbox mailbox)
         {
             while (GenAlive(gen, false) && Program.Running && Program.EmailConfigured())
             {
                 imap.StartIdle();
-                // 每次最多空闲 25 分钟（RFC 2177 建议不超过 29 分钟），
-                // 期间按 800ms 切片检查停止/Kick 信号。
+                // 每次 IDLE 驻留控制在 15～60 秒：既保留服务器实时推送，
+                // 也避免家用 NAT 静默断连后陷入 25 分钟无感知黑洞。
                 bool gotEvent = false;
                 int waited = 0;
+                int maxWaitMs = IdleSliceDurationMs(Program.cfg.EmailPollSeconds);
                 while (GenAlive(gen, false) && Program.Running
-                       && Program.EmailConfigured() && waited < 25 * 60 * 1000)
+                       && Program.EmailConfigured() && waited < maxWaitMs)
                 {
                     if (wake.IsSet)
                     {
@@ -855,15 +861,16 @@ namespace Codepass
         public static bool SubjectMatches(string subject, string keywordLines)
         {
             if (string.IsNullOrEmpty(subject)) return false;
+            string foldedSubject = CodeExtractor.FoldTraditional(subject);
             string normalized, error;
             if (!NormalizeLines(keywordLines, out normalized, out error)) return false;
             string[] keywords = SplitLines(normalized);
             int count = Math.Min(keywords.Length, 64);
             for (int i = 0; i < count; i++)
             {
-                string kw = keywords[i].Trim();
+                string kw = CodeExtractor.FoldTraditional(keywords[i].Trim());
                 if (kw.Length > 0 && kw.Length <= 256
-                    && subject.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
+                    && foldedSubject.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
                     return true;
             }
             return false;

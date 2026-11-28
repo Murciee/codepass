@@ -110,10 +110,13 @@ fi
 # 从短信正文里提取验证码
 extract_code() {
     txt="$1"
-    # 1) 关键词附近的 4~8 位数字
-    c=$(echo "$txt" | grep -oE "(验证码|校验码|动态码|动态密码|verification code|code|OTP)[^0-9]{0,12}[0-9]{${MIN_LEN},${MAX_LEN}}" | grep -oE "[0-9]{${MIN_LEN},${MAX_LEN}}" | head -1)
+    # 1) 关键词附近的 4~8 位数字（兼容简繁、G- 前缀与主流英文验证码句式）
+    c=$(echo "$txt" | grep -oE "(验证码|驗證碼|校验码|校驗碼|安全代码|安全碼|安全码|动态码|動態碼|动态密码|一次性密码|一次性密碼|确认码|確認碼|verification code|security code|one-time code|confirmation code|sign-in code|single-use code|code|OTP)[^0-9]{0,12}(G-)?[0-9]{${MIN_LEN},${MAX_LEN}}" | grep -oE "[0-9]{${MIN_LEN},${MAX_LEN}}" | head -1)
     [ -n "$c" ] && { echo "$c"; return; }
-    # 2) 回退: 独立 4~8 位数字
+    # 2) 验证码前置句式（如 920160 is your Google verification code）
+    c=$(echo "$txt" | grep -oE "(^|[^0-9A-Za-z])(G-)?[0-9]{${MIN_LEN},${MAX_LEN}}[[:space:]]*(is|是|為|为)[^\\r\\n]{0,40}(验证码|驗證碼|verification code|security code|one-time code|confirmation code|OTP)" | grep -oE "[0-9]{${MIN_LEN},${MAX_LEN}}" | head -1)
+    [ -n "$c" ] && { echo "$c"; return; }
+    # 3) 回退: 独立 4~8 位数字
     c=$(echo "$txt" | grep -oE "(^|[^0-9])[0-9]{${MIN_LEN},${MAX_LEN}}([^0-9]|$)" | grep -oE "[0-9]{${MIN_LEN},${MAX_LEN}}" | head -1)
     echo "$c"
 }

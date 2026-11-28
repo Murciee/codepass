@@ -30,21 +30,27 @@ namespace Codepass
             string c = JsonGetString(s, "code");
             if (c != null && IsCode(c.Trim(), min, max)) return c.Trim();
 
+            // 2.5) 明确验证码上下文（含 G- 前缀、验证码前置句式、繁体）
+            string explicitCode = ExtractExplicit(s, min, max);
+            if (explicitCode != null) return explicitCode;
+
+            string folded = FoldTraditional(s);
+
             // 3) 关键词上下文 (code 加词边界, 避免 encode / barcode 之类误命中)
-            string kw = @"(验证码|校验码|安全代码|安全码|动态码|动态密码|短信码|verification\s*code|security\s*code|one[-\s]*time\s*code|\bOTP\b|\bcode\b|密码)[^\d]{0,12}(?<!\d)([0-9]{" + min + "," + max + @"})(?!\d)";
-            Match m = Regex.Match(s, kw, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+            string kw = @"(验证码|校验码|安全代码|安全码|动态码|动态密码|短信码|一次性密码|确认码|认证码|登录码|verification\s*code|security\s*code|one[-\s]*time\s*(?:code|password)|confirmation\s*code|sign[-\s]*in\s*code|login\s*code|single[-\s]*use\s*code|\bOTP\b|\bcode\b|密码)[^\d]{0,12}(?:[Gg]-)?(?<!\d)([0-9]{" + min + "," + max + @"})(?!\d)";
+            Match m = Regex.Match(folded, kw, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
             if (m.Success) return m.Groups[2].Value;
 
             // 明确写出“验证码”的短信优先保留，即使正文末尾附带运营商反诈提醒。
             // 通知类短信只在进入无关键词数字回退前过滤，避免误伤真实验证码。
-            if (IsInformationalSms(s)) return null;
+            if (IsInformationalSms(folded)) return null;
 
             // 4) 回退: 独立 4~8 位数字; 优先 6 位(验证码最常见), 否则取最后一个。
-            // 日期年份(如 2027.01.12 的 2027)不参与回退, 避免把有效期当成验证码。
+            // 日期年份(如 2027.01.12 的 2027)及邮箱地址/URL 内的数字不参与回退。
             MatchCollection ms = Regex.Matches(s, @"(?<!\d)(\d{" + min + "," + max + @"})(?!\d)");
             List<Match> fallback = new List<Match>();
             foreach (Match candidate in ms)
-                if (!IsDateYear(s, candidate)) fallback.Add(candidate);
+                if (!IsDateYear(s, candidate) && !IsAddressOrUrlNumber(s, candidate)) fallback.Add(candidate);
             if (fallback.Count > 0)
             {
                 for (int i = fallback.Count - 1; i >= 0; i--)
@@ -59,10 +65,18 @@ namespace Codepass
         public static string ExtractExplicit(string text, int min, int max)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
-            if (IsCode(text.Trim(), min, max)) return text.Trim();
-            Match m = Regex.Match(text, @"(?:验证码|校验码|安全代码|安全码|动态码|verification\s*code|security\s*code|one[-\s]*time\s*code|\bOTP\b)\s*(?:is|为|是)?\s*[:：=]?\s*(?<!\d)([0-9]{" + min + "," + max + @"})(?!\d)",
+            string trimmed = text.Trim();
+            if (IsCode(trimmed, min, max)) return trimmed;
+            Match prefixed = Regex.Match(trimmed, @"^[Gg]-([0-9]{" + min + "," + max + @"})$");
+            if (prefixed.Success) return prefixed.Groups[1].Value;
+            string folded = FoldTraditional(text);
+            const string keywordPattern = @"(?:验证码|校验码|安全代码|安全码|动态码|动态密码|短信码|一次性密码|确认码|认证码|登录码|verification\s*code|security\s*code|one[-\s]*time\s*(?:code|password)|confirmation\s*code|sign[-\s]*in\s*code|login\s*code|single[-\s]*use\s*code|authentication\s*code|google\s*code|\bOTP\b)";
+            Match m = Regex.Match(folded, keywordPattern + @"\s*(?:is|为|是)?\s*[:：=]?\s*(?:[Gg]-)?(?<!\d)([0-9]{" + min + "," + max + @"})(?!\d)",
                 RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
-            return m.Success ? m.Groups[1].Value : null;
+            if (m.Success) return m.Groups[1].Value;
+            Match leading = Regex.Match(folded, @"(?<![0-9A-Za-z])(?:[Gg]-)?([0-9]{" + min + "," + max + @"})(?!\d)\s*(?:is\b|是|为)[^\r\n]{0,40}?" + keywordPattern,
+                RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+            return leading.Success ? leading.Groups[1].Value : null;
         }
 
         /// <summary>
@@ -116,12 +130,12 @@ namespace Codepass
         public static bool MatchesAcceptKeywords(string text, string keywordLines)
         {
             if ((keywordLines ?? "").Trim().Length == 0) return true;
-            string value = text ?? "";
+            string value = FoldTraditional(text ?? "");
             string[] keywords = SplitLines(keywordLines);
             int count = Math.Min(keywords.Length, MaxFilterLines);
             for (int i = 0; i < count; i++)
             {
-                string keyword = keywords[i].Trim();
+                string keyword = FoldTraditional(keywords[i].Trim());
                 if (keyword.Length > 0 && value.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             }
             return false;
@@ -225,6 +239,88 @@ namespace Codepass
             char next = text[end];
             if (next == '年') return true;
             return (next == '.' || next == '-' || next == '/') && end + 1 < text.Length && text[end + 1] >= '0' && text[end + 1] <= '9';
+        }
+
+        // 排除邮箱地址（如 123456@qq.com）和 URL（https://... / www.）里的数字，防止误作兜底验证码。
+        static bool IsAddressOrUrlNumber(string text, Match match)
+        {
+            int left = match.Index;
+            while (left > 0 && IsUrlOrEmailChar(text[left - 1])) left--;
+            int right = match.Index + match.Length;
+            while (right < text.Length && IsUrlOrEmailChar(text[right])) right++;
+            string token = text.Substring(left, right - left);
+            return token.IndexOf('@') >= 0
+                || token.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("www.", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsUrlOrEmailChar(char c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || c == '.' || c == '_' || c == '%' || c == '+' || c == '-' || c == ':'
+                || c == '/' || c == '?' || c == '&' || c == '=' || c == '~' || c == '#' || c == '@';
+        }
+
+        // 保持 1:1 字符长度的常见繁简映射，统一支持繁体中文验证码邮件与短信。
+        internal static string FoldTraditional(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            char[] buffer = null;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char mapped = MapTraditionalChar(text[i]);
+                if (mapped != text[i])
+                {
+                    if (buffer == null) buffer = text.ToCharArray();
+                    buffer[i] = mapped;
+                }
+            }
+            return buffer == null ? text : new string(buffer);
+        }
+
+        static char MapTraditionalChar(char c)
+        {
+            switch (c)
+            {
+                case '驗': return '验';
+                case '證': return '证';
+                case '碼': return '码';
+                case '動': return '动';
+                case '態': return '态';
+                case '確': return '确';
+                case '認': return '认';
+                case '單': return '单';
+                case '號': return '号';
+                case '郵': return '邮';
+                case '帳': return '账';
+                case '戶': return '户';
+                case '訊': return '讯';
+                case '簡': return '简';
+                case '電': return '电';
+                case '腦': return '脑';
+                case '網': return '网';
+                case '絡': return '络';
+                case '詐': return '诈';
+                case '騙': return '骗';
+                case '關': return '关';
+                case '閉': return '闭';
+                case '發': return '发';
+                case '熱': return '热';
+                case '線': return '线';
+                case '辦': return '办';
+                case '優': return '优';
+                case '訂': return '订';
+                case '復': return '复';
+                case '錄': return '录';
+                case '登': return '登';
+                case '進': return '进';
+                case '請': return '请';
+                case '您': return '您';
+                case '為': return '为';
+                case '個': return '个';
+                default: return c;
+            }
         }
 
         static bool IsCode(string s, int min, int max)

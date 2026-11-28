@@ -23,10 +23,38 @@ namespace Codepass
 {
     sealed partial class MainWindow
     {
+          void InitializeSmsPage(FrameworkElement root)
+          {
+              smsPage = new SmsSettingsPage(root, cfg);
+              fldToken = smsPage.TokenField;
+              fldNtfyToken = smsPage.NtfyTokenField;
+              smsPage.SaveRequested += delegate(SettingsSection section) { QueueSection(section); };
+              smsPage.ToastRequested += ShowToast;
+              smsPage.InvalidateNetworkRequested += InvalidateNetworkTests;
+              smsPage.DetectIpRequested += DetectLocalIp;
+              smsPage.TestPcRequested += TestPcConnectivity;
+              smsPage.TestNtfyRequested += TestNtfyConnectivity;
+              smsPage.GenerateConfigRequested += OnGeneratePhoneConfig;
+              smsPage.WebhookRequested += ShowWebhookGuide;
+              smsPage.SimulateRequested += delegate { SimulateTestMessage(false); };
+              smsPage.AttachMultilineScrolling(ScrollMultilineTextBox);
+          }
+
+          void InitializePrivacyPage(FrameworkElement root)
+          {
+              privacyPage = new PrivacySettingsPage(root, cfg);
+              privacyPage.SaveRequested += delegate(SettingsSection section) { QueueSection(section); };
+              privacyPage.ConfigureSecurityRequested += ConfigureSecurity;
+              privacyPage.DisableLockRequested += DisablePasswordLock;
+              privacyPage.LockRequested += LockWindow;
+          }
+
           // ---------- 左侧分类 ----------
 
           internal void SelectSection(string section)
           {
+              if (activeSection == "email" && section != "email" && emailPage != null && emailPage.ConnectionDirty && IsLoaded && IsVisible)
+                  ShowToast("邮箱连接修改尚未保存，点击「保存连接」后生效");
               activeSection = section;
              if (pageSet == null) return;
              bool history = section == "history";
@@ -37,14 +65,9 @@ namespace Codepass
               bool general = !history && !about && (section == "general" || section == "network" || section == "notify");
                bool security = !history && !about && section == "security";
                bool email = !history && !about && section == "email";
-              SetCardState(cardGeneral, general);
-              SetCardState(cardNetwork, general);
-              SetCardState(cardNtfy, general);
-              SetCardState(cardSmsFilters, general);
-                emailPage.SetVisible(email);
-              SetCardState(cardNotify, security);
-              SetCardState(cardSecurity, security);
-              SetCardState(cardMore, general);
+              if (smsPage != null) smsPage.SetVisible(general);
+              if (emailPage != null) emailPage.SetVisible(email);
+              if (privacyPage != null) privacyPage.SetVisible(security);
               SetNavState(navHistory, history);
                SetNavState(navGeneral, general);
                SetNavState(navEmail, email);
@@ -53,7 +76,7 @@ namespace Codepass
                if (general || email || security)
                {
                    if (settingsScroll != null) settingsScroll.ScrollToTop();
-                     Border target = security ? cardNotify : email ? emailPage.Anchor : cardGeneral;
+                     Border target = security ? privacyPage.Anchor : email ? emailPage.Anchor : smsPage.Anchor;
                    if (target != null) target.BringIntoView();
                }
                if (history) RefreshHistory();
@@ -65,43 +88,19 @@ namespace Codepass
               if (button != null) button.Tag = selected ? "On" : null;
           }
 
-          static void SetCardState(Border card, bool visible)
-          {
-              if (card != null) card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-          }
-
-        // ---------- 数据 <-> 界面 ----------
+         // ---------- 数据 <-> 界面 ----------
 
          void LoadValues()
          {
-             if (txtPort == null) return;
+             if (smsPage == null) return;
              loadingValues = true;
              try
              {
-                  txtPort.Text = cfg.Port.ToString();
                   txtHistoryRetention.Text = cfg.HistoryRetentionMinutes.ToString();
-                 fldToken.Text = cfg.Token;
-                 autoPcIp = cfg.PcIp.Length == 0 ? Program.DetectLocalIp() : "";
-                 if (autoPcIp == "127.0.0.1") autoPcIp = "";
-                 txtPcIp.Text = cfg.PcIp.Length > 0 ? cfg.PcIp : autoPcIp;
-                  txtNtfyServer.Text = cfg.NtfyServer;
-                  txtNtfyTopic.Text = cfg.NtfyTopic;
-                  fldNtfyToken.Text = cfg.NtfyToken;
-                  txtMin.Text = cfg.MinLen.ToString();
-                   txtMax.Text = cfg.MaxLen.ToString();
-                   txtSmsMaxLength.Text = cfg.SmsMaxLength.ToString();
-                  txtClear.Text = cfg.AutoClearSeconds.ToString();
-                  if (txtFilterKeywords != null) txtFilterKeywords.Text = cfg.FilterKeywords;
-                  if (txtFilterRegex != null) txtFilterRegex.Text = cfg.FilterRegex;
-                  if (txtAcceptKeywords != null) txtAcceptKeywords.Text = cfg.SmsAcceptKeywords;
-                  RenderAcceptKeywordTags();
-                   emailPage.Load();
-                   UpdateEmailStatus();
-                  chkTip.IsChecked = cfg.ShowTip;
-                 if (chkStartup != null) chkStartup.IsChecked = cfg.StartWithWindows;
-                  if (cmbPrivacy != null) cmbPrivacy.SelectedIndex = cfg.PrivacyMode < 0 || cfg.PrivacyMode > 2 ? 0 : cfg.PrivacyMode;
-                  if (cmbEmailPrivacy != null) cmbEmailPrivacy.SelectedIndex = cfg.EmailPrivacyMode;
-                 RefreshSecurityControls();
+                  smsPage.Load();
+                  emailPage.Load();
+                  privacyPage.Load();
+                  UpdateEmailStatus();
              }
              finally { loadingValues = false; }
          }
@@ -154,6 +153,7 @@ namespace Codepass
          /// <summary>点"检测本机地址"：只有一个可用地址就直接填入，多个则弹出列表选择。</summary>
          void DetectLocalIp(Button anchor)
          {
+             TextBox txtPcIp = Find<TextBox>((FrameworkElement)Content, "txtPcIp");
              if (txtPcIp == null) return;
               List<string> ips = Program.DetectLocalIpList();
               if (ips.Count == 0)
@@ -163,9 +163,7 @@ namespace Codepass
               }
               if (ips.Count == 1)
               {
-                  autoPcIp = "";
-                  txtPcIp.Text = ips[0];
-                 QueueSection(SettingsSection.Sms);
+                 if (smsPage != null) smsPage.SetDetectedIp(ips[0]);
                  return;
              }
 
@@ -184,13 +182,10 @@ namespace Codepass
                  item.Header = ip + (labels.TryGetValue(ip, out label) ? "  ·  " + label : "");
                  string value = ip;
                  if (value == txtPcIp.Text) item.FontWeight = FontWeights.SemiBold;
-                   item.Click += delegate
-                   {
-                       autoPcIp = "";
-                       txtPcIp.Text = value;
-                       txtPcIp.CaretIndex = value.Length;
-                       QueueSection(SettingsSection.Sms);
-                  };
+                 item.Click += delegate
+                 {
+                     if (smsPage != null) smsPage.SetDetectedIp(value);
+                 };
                  menu.Items.Add(item);
              }
 
@@ -208,10 +203,13 @@ namespace Codepass
 
          void TestPcConnectivity()
          {
+             FrameworkElement root = Content as FrameworkElement;
+             TextBox txtPcIp = root == null ? null : Find<TextBox>(root, "txtPcIp");
+             TextBox txtPort = root == null ? null : Find<TextBox>(root, "txtPort");
              string ip = txtPcIp == null ? "" : txtPcIp.Text.Trim();
              int port;
-              if (!IsUsablePcIp(ip)
-                  || !int.TryParse(txtPort.Text.Trim(), out port) || port < 1 || port > 65535)
+             if (!IsUsablePcIp(ip) || txtPort == null
+                 || !int.TryParse(txtPort.Text.Trim(), out port) || port < 1 || port > 65535)
              {
                  MessageBox.Show(this, "请输入有效的 IPv4 地址和端口。", "测试失败", MessageBoxButton.OK, MessageBoxImage.Warning);
                  return;
@@ -224,17 +222,20 @@ namespace Codepass
 
          void TestNtfyConnectivity()
          {
+             FrameworkElement root = Content as FrameworkElement;
+             TextBox txtNtfyServer = root == null ? null : Find<TextBox>(root, "txtNtfyServer");
+             TextBox txtNtfyTopic = root == null ? null : Find<TextBox>(root, "txtNtfyTopic");
              string server = txtNtfyServer == null ? "" : txtNtfyServer.Text.Trim().TrimEnd('/');
              string topic = txtNtfyTopic == null ? "" : txtNtfyTopic.Text.Trim();
              Uri uri;
-              if (!Uri.TryCreate(server, UriKind.Absolute, out uri)
-                   || uri.Scheme != Uri.UriSchemeHttps
-                   || uri.Host.Length == 0 || uri.UserInfo.Length > 0)
-              {
-                  MessageBox.Show(this, "请输入有效的 HTTPS 服务器地址。", "测试失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+             if (!Uri.TryCreate(server, UriKind.Absolute, out uri)
+                 || uri.Scheme != Uri.UriSchemeHttps
+                 || uri.Host.Length == 0 || uri.UserInfo.Length > 0)
+             {
+                 MessageBox.Show(this, "请输入有效的 HTTPS 服务器地址。", "测试失败", MessageBoxButton.OK, MessageBoxImage.Warning);
                  return;
              }
-              if (ntfyTestCancel != null) { ntfyTestCancel.Cancel(); return; }
+             if (ntfyTestCancel != null) { ntfyTestCancel.Cancel(); return; }
              string ntfyToken = fldNtfyToken == null ? "" : fldNtfyToken.Text.Trim();
              RunNetworkTest(true, server + (topic.Length == 0 ? "/" : "/" + Uri.EscapeDataString(topic) + "/json"), ntfyToken);
          }
@@ -248,61 +249,9 @@ namespace Codepass
 
          // ---------- 短信接收关键字标签 ----------
 
-         static List<string> AcceptKeywordList(string text)
-         {
-             List<string> list = new List<string>();
-             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-             foreach (string line in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
-             {
-                 string value = line.Trim();
-                 if (value.Length > 0 && seen.Add(value)) list.Add(value);
-             }
-             return list;
-         }
-
-         void RenderAcceptKeywordTags()
-         {
-             if (acceptKeywordTags == null || txtAcceptKeywords == null) return;
-             acceptKeywordTags.Children.Clear();
-             foreach (string keyword in AcceptKeywordList(txtAcceptKeywords.Text))
-             {
-                 string value = keyword;
-                 Border chip = new Border { Background = MakeBrush(0xE8, 0xF2, 0xFC), CornerRadius = new CornerRadius(12),
-                     Padding = new Thickness(10, 2, 6, 2), Margin = new Thickness(0, 0, 6, 6) };
-                 StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
-                 content.Children.Add(new TextBlock { Text = value, Foreground = AccentTx, FontSize = 13,
-                     VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 250, ToolTip = value });
-                 Button remove = new Button { Content = "×", Width = 24, Height = 24, FontSize = 16,
-                     Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = FgFaint,
-                     Cursor = Cursors.Hand, ToolTip = "移除关键字", Margin = new Thickness(4, 0, 0, 0) };
-                 System.Windows.Automation.AutomationProperties.SetName(remove, "移除关键字 " + value);
-                 remove.Click += delegate
-                 {
-                     List<string> words = AcceptKeywordList(txtAcceptKeywords.Text);
-                     words.Remove(value);
-                     txtAcceptKeywords.Text = string.Join("\n", words.ToArray());
-                     QueueSection(SettingsSection.SmsRules);
-                 };
-                 content.Children.Add(remove); chip.Child = content; acceptKeywordTags.Children.Add(chip);
-             }
-         }
-
          void AddAcceptKeywords()
          {
-             if (txtAcceptKeywordAdd == null || txtAcceptKeywords == null) return;
-             // 平时不显示输入框：第一次点“添加”先展开并聚焦，输入后再点（或回车）才写入。
-             if (txtAcceptKeywordAdd.Visibility != Visibility.Visible)
-             {
-                 txtAcceptKeywordAdd.Visibility = Visibility.Visible;
-                 txtAcceptKeywordAdd.Focus();
-                 return;
-             }
-             string text = string.Join("\n", AcceptKeywordList(txtAcceptKeywords.Text + "\n" + txtAcceptKeywordAdd.Text).ToArray());
-             string error;
-             if (!CodeExtractor.ValidateKeywordLines(text, "接收关键字", out error)) { ShowToast(error); return; }
-             txtAcceptKeywords.Text = text;
-             txtAcceptKeywordAdd.Clear();
-             QueueSection(SettingsSection.SmsRules);
+             if (smsPage != null) smsPage.AddAcceptKeywords();
          }
 
           void OnExport()
@@ -435,7 +384,8 @@ namespace Codepass
 
          void OnGeneratePhoneConfig()
          {
-              if (txtPcIp == null) return;
+             TextBox txtPcIp = Find<TextBox>((FrameworkElement)Content, "txtPcIp");
+             if (txtPcIp == null) return;
              string ip = txtPcIp.Text.Trim();
                 if (!ApplySection(SettingsSection.Sms | SettingsSection.Ntfy | SettingsSection.SmsRules)) return;
                if (cfg.Token.Length == 0)
@@ -452,13 +402,13 @@ namespace Codepass
               string text =
                  "# 复制以下内容填到手机端 forward.sh 顶部\r\n" +
                  "PC_IP=" + ShellLiteral(ip) + "\r\n" +
-                 "PC_PORT=" + ShellLiteral(txtPort.Text.Trim()) + "\r\n" +
-                 "TOKEN=" + ShellLiteral(fldToken.Text.Trim()) + "\r\n" +
-                 "NTFY_SERVER=" + ShellLiteral(txtNtfyServer.Text.Trim()) + "\r\n" +
-                 "NTFY_TOPIC=" + ShellLiteral(txtNtfyTopic.Text.Trim()) + "\r\n" +
-                 "NTFY_TOKEN=" + ShellLiteral(fldNtfyToken.Text.Trim()) + "\r\n" +
-                 "MIN_LEN=" + ShellLiteral(txtMin.Text.Trim()) + "\r\n" +
-                 "MAX_LEN=" + ShellLiteral(txtMax.Text.Trim()) + "\r\n";
+                 "PC_PORT=" + ShellLiteral(cfg.Port.ToString()) + "\r\n" +
+                 "TOKEN=" + ShellLiteral(cfg.Token) + "\r\n" +
+                 "NTFY_SERVER=" + ShellLiteral(cfg.NtfyServer) + "\r\n" +
+                 "NTFY_TOPIC=" + ShellLiteral(cfg.NtfyTopic) + "\r\n" +
+                 "NTFY_TOKEN=" + ShellLiteral(cfg.NtfyToken) + "\r\n" +
+                 "MIN_LEN=" + ShellLiteral(cfg.MinLen.ToString()) + "\r\n" +
+                 "MAX_LEN=" + ShellLiteral(cfg.MaxLen.ToString()) + "\r\n";
             bool ok = false;
             try { ok = Program.Clipboard.CopyManually(text, new WindowInteropHelper(this).Handle); } catch { }
              MessageBox.Show(this,

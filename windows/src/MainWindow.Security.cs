@@ -84,43 +84,11 @@ namespace Codepass
               }
           }
 
-         // ---------- 密钥字段掩码 ----------
-
-         void BuildSecretFields(FrameworkElement root)
-         {
-             Style passwordStyle = root.Resources["InnerPassword"] as Style;
-             Style inputStyle = root.Resources["InnerInput"] as Style;
-             Style iconStyle = root.Resources["InlineIconBtn"] as Style;
-             StackPanel tokenHost = Find<StackPanel>(root, "tokenHost");
-             StackPanel ntfyHost = Find<StackPanel>(root, "ntfyTokenHost");
-             fldToken = new SecretField(passwordStyle, inputStyle, iconStyle);
-              fldNtfyToken = new SecretField(passwordStyle, inputStyle, iconStyle);
-                 AttachSecret(tokenHost, fldToken, "局域网接收必填");
-               AttachSecret(ntfyHost, fldNtfyToken, "私有服务器可选");
-         }
-
-          static void AttachSecret(StackPanel host, SecretField field, string hint)
-          {
-              if (host == null) return;
-              field.Attach(host);
-              host.ToolTip = hint;
-         }
-
-         /// <summary>按当前配置刷新密码锁相关控件的可见/可用状态。</summary>
+          /// <summary>按当前配置刷新密码锁相关控件的可见/可用状态。</summary>
           void RefreshSecurityControls()
           {
-              Button manage = Find<Button>((FrameworkElement)Content, "btnSecurity");
-              if (manage != null) manage.Content = cfg.LockEnabled ? "修改密码" : "设置密码锁";
-              Button disable = Find<Button>((FrameworkElement)Content, "btnDisableLock");
-              if (disable != null) disable.Visibility = cfg.LockEnabled ? Visibility.Visible : Visibility.Collapsed;
-             if (chkAutoLock != null)
-             {
-                 chkAutoLock.IsChecked = cfg.AutoLockEnabled;
-                 chkAutoLock.IsEnabled = cfg.LockEnabled;
-             }
-             if (btnLock != null)
-                 btnLock.Visibility = cfg.LockEnabled ? Visibility.Visible : Visibility.Collapsed;
-         }
+              if (privacyPage != null) privacyPage.RefreshControls();
+          }
 
     }
 }

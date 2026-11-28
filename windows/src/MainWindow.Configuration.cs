@@ -76,39 +76,9 @@ namespace Codepass
             draft = new Config();
             foreach (KeyValuePair<FrameworkElement, TextBlock> field in fieldErrors)
                 if (Includes(section, SectionFor(field.Key))) { field.Value.Visibility = Visibility.Collapsed; AutomationProperties.SetHelpText(field.Key, ""); }
-            if (Includes(section, SettingsSection.Sms))
-            {
-                if (!ReadNumber(txtPort, "监听端口", "port", out draft.Port)) return false;
-                draft.PcIp = txtPcIp.Text.Trim();
-                if (cfg.PcIp.Length == 0 && draft.PcIp == autoPcIp) draft.PcIp = "";
-                if (draft.PcIp.Length > 0 && !IsUsablePcIp(draft.PcIp)) return Invalid(txtPcIp, "请输入有效的电脑 IPv4 地址");
-                draft.Token = fldToken.Text.Trim(); draft.StartWithWindows = chkStartup.IsChecked == true;
-            }
-            if (Includes(section, SettingsSection.SmsRules))
-            {
-                if (!ReadNumber(txtMin, "最短验证码长度", "min_len", out draft.MinLen)
-                    || !ReadNumber(txtMax, "最长验证码长度", "max_len", out draft.MaxLen)
-                    || !ReadNumber(txtSmsMaxLength, "短信长度上限", "sms_max_length", out draft.SmsMaxLength)
-                    || !ReadNumber(txtClear, "剪贴板清理秒数", "auto_clear_seconds", out draft.AutoClearSeconds)) return false;
-                if (draft.MaxLen < draft.MinLen) return Invalid(txtMax, "最长验证码长度不能小于最短长度");
-                draft.FilterKeywords = txtFilterKeywords.Text; draft.FilterRegex = txtFilterRegex.Text;
-                draft.SmsAcceptKeywords = txtAcceptKeywords.Text;
-                string error;
-                if (!CodeExtractor.ValidateFilters(draft.FilterKeywords, draft.FilterRegex, out error)) return Invalid(txtFilterRegex, error);
-                if (!CodeExtractor.ValidateKeywordLines(draft.SmsAcceptKeywords, "接收关键字", out error)) return Invalid(txtAcceptKeywords, error);
-                draft.ShowTip = chkTip.IsChecked == true;
-            }
-            if (Includes(section, SettingsSection.Ntfy))
-            {
-                draft.NtfyServer = txtNtfyServer.Text.Trim().TrimEnd('/'); draft.NtfyTopic = txtNtfyTopic.Text.Trim(); draft.NtfyToken = fldNtfyToken.Text.Trim();
-                Uri uri;
-                if ((draft.NtfyTopic.Length > 0 || draft.NtfyServer.Length > 0)
-                    && (!Uri.TryCreate(draft.NtfyServer, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length > 0))
-                    return Invalid(txtNtfyServer, "ntfy 服务器必须是有效的 HTTPS 地址");
-            }
+            if (!smsPage.ReadDraft(section, draft, Invalid, IsUsablePcIp)) return false;
             if (!emailPage.ReadDraft(section, draft, Invalid)) return false;
-            if (Includes(section, SettingsSection.Privacy))
-            { draft.PrivacyMode = cmbPrivacy.SelectedIndex; draft.EmailPrivacyMode = cmbEmailPrivacy.SelectedIndex; draft.AutoLockEnabled = chkAutoLock.IsChecked == true; }
+            if (!privacyPage.ReadDraft(section, draft)) return false;
             if (Includes(section, SettingsSection.Retention)
                 && !ReadNumber(txtHistoryRetention, "记录保留分钟数", "history_retention_minutes", out draft.HistoryRetentionMinutes)) return false;
             foreach (SettingsSection part in new SettingsSection[] { SettingsSection.Sms, SettingsSection.SmsRules, SettingsSection.Ntfy,
@@ -118,7 +88,7 @@ namespace Codepass
         }
         bool QueueSection(SettingsSection section)
         {
-            if (loadingValues || txtPort == null) return true;
+            if (loadingValues || smsPage == null) return true;
             AdvanceSettingsVersion(section);
             Config draft; if (!ReadDraft(section, out draft)) return false;
             QueueDraft(section, draft); return true;
@@ -187,7 +157,7 @@ namespace Codepass
         void FlushSettings() { settingsQueue.Drain(); PublishSettingsResults(); }
         bool ApplySection(SettingsSection section)
         {
-            if (applying || loadingValues || txtPort == null) return !settingsRecoveryRequired;
+            if (applying || loadingValues || smsPage == null) return !settingsRecoveryRequired;
             AdvanceSettingsVersion(section);
             FlushSettings();
             Config draft;
@@ -215,11 +185,12 @@ namespace Codepass
         SettingsSection SectionFor(FrameworkElement field)
         {
             if (field == txtHistoryRetention) return SettingsSection.Retention;
-            if (field == txtPort || field == txtPcIp || field == chkStartup) return SettingsSection.Sms;
-            if (field == txtNtfyServer || field == txtNtfyTopic) return SettingsSection.Ntfy;
+            SettingsSection smsSection = smsPage.SectionFor(field);
+            if (smsSection != 0) return smsSection;
             SettingsSection emailSection = emailPage.SectionFor(field);
             if (emailSection != 0) return emailSection;
-            if (field == cmbPrivacy || field == cmbEmailPrivacy || field == chkAutoLock) return SettingsSection.Privacy;
+            SettingsSection privacySection = privacyPage.SectionFor(field);
+            if (privacySection != 0) return privacySection;
             return SettingsSection.SmsRules;
         }
     }

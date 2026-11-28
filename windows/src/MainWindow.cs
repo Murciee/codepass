@@ -30,17 +30,11 @@ namespace Codepass
         readonly Config cfg;
         readonly string cfgPath;
 
-         TextBox txtPort, txtPcIp, txtNtfyServer, txtNtfyTopic, txtMin, txtMax, txtClear, txtFilterKeywords, txtFilterRegex;
-         TextBox txtSmsMaxLength, txtAcceptKeywords;
          SecretField fldToken, fldNtfyToken;
-         CheckBox chkTip, chkStartup, chkAutoLock;
-        ComboBox cmbPrivacy, cmbEmailPrivacy;
+        SmsSettingsPage smsPage;
         EmailSettingsPage emailPage;
-        TextBox txtAcceptKeywordAdd;
-        WrapPanel acceptKeywordTags;
+        PrivacySettingsPage privacyPage;
         TextBlock lblStorageError;
-        Button btnTestPc, btnTestNtfy, btnLock;
-        TextBlock lblPcStatus;
         ListBox listHost;
         TextBlock lblCount, lblHistoryEmpty;
         TextBox txtHistorySearch;
@@ -48,12 +42,9 @@ namespace Codepass
         Button tabAllHistory, tabSmsHistory, tabEmailHistory;
         ScrollViewer historyScroll;
         string historyChannel = "all";
-        readonly List<ResponsiveForm> responsiveForms = new List<ResponsiveForm>();
           Button navHistory, navGeneral, navEmail, navSecurity, navAbout;
          Grid pageSet, pageLog, pageAbout;
          ScrollViewer settingsScroll;
-            Border cardNetwork, cardGeneral, cardNotify, cardSecurity, cardMore;
-        Border cardNtfy, cardSmsFilters;
         Border dragBar;
         Border lockOverlay;
          PasswordBox txtUnlockPassword;
@@ -75,10 +66,8 @@ namespace Codepass
          Button btnMinCaption, btnMaxCaption, btnCloseCaption;
          WindowChrome windowChrome;
          HwndSource captionSource;
-         string autoPcIp = "";
          bool settingsRecoveryRequired;
 
-         Border selectedRow;
          HistoryRowControl selectedHistoryRow;
          bool allowClose = false;
          bool closeCompleted;
@@ -177,31 +166,9 @@ namespace Codepass
              Image appLogo = Find<Image>(root, "imgAppLogo");
              if (appLogo != null && iconSource != null) appLogo.Source = iconSource;
 
-             txtPort       = Find<TextBox>(root, "txtPort");
              txtHistorySearch = Find<TextBox>(root, "txtHistorySearch");
              txtHistoryRetention = Find<TextBox>(root, "txtHistoryRetention");
              tabAllHistory = Find<Button>(root, "tabAllHistory");
-             cardNtfy = Find<Border>(root, "cardNtfy");
-             cardSmsFilters = Find<Border>(root, "cardSmsFilters");
-             txtPcIp       = Find<TextBox>(root, "txtPcIp");
-              txtNtfyServer = Find<TextBox>(root, "txtNtfyServer");
-             txtNtfyTopic  = Find<TextBox>(root, "txtNtfyTopic");
-            txtMin        = Find<TextBox>(root, "txtMin");
-            txtSmsMaxLength = Find<TextBox>(root, "txtSmsMaxLength");
-              txtMax        = Find<TextBox>(root, "txtMax");
-              txtClear      = Find<TextBox>(root, "txtClear");
-              txtFilterKeywords = Find<TextBox>(root, "txtFilterKeywords");
-              txtFilterRegex = Find<TextBox>(root, "txtFilterRegex");
-              txtAcceptKeywords = Find<TextBox>(root, "txtAcceptKeywords");
-              chkTip        = Find<CheckBox>(root, "chkTip");
-              chkStartup    = Find<CheckBox>(root, "chkStartup");
-              chkAutoLock   = Find<CheckBox>(root, "chkAutoLock");
-              cmbPrivacy    = Find<ComboBox>(root, "cmbPrivacy");
-              cmbEmailPrivacy = Find<ComboBox>(root, "cmbEmailPrivacy");
-             btnTestPc     = Find<Button>(root, "btnTestPc");
-             lblPcStatus   = Find<TextBlock>(root, "lblPcStatus");
-             btnTestNtfy   = Find<Button>(root, "btnTestNtfy");
-             btnLock       = Find<Button>(root, "btnLock");
              listHost      = Find<ListBox>(root, "listHost");
              if (listHost != null) listHost.Tag = this;
              lblCount      = Find<TextBlock>(root, "lblCount");
@@ -218,13 +185,6 @@ namespace Codepass
             pageLog       = Find<Grid>(root, "pageLog");
             pageAbout     = Find<Grid>(root, "pageAbout");
             settingsScroll = Find<ScrollViewer>(root, "settingsScroll");
-            cardGeneral   = Find<Border>(root, "cardGeneral");
-            cardNetwork   = Find<Border>(root, "cardNetwork");
-            cardNotify    = Find<Border>(root, "cardNotify");
-            cardSecurity  = Find<Border>(root, "cardSecurity");
-            cardMore      = Find<Border>(root, "cardMore");
-                acceptKeywordTags = Find<WrapPanel>(root, "acceptKeywordTags");
-                txtAcceptKeywordAdd = Find<TextBox>(root, "txtAcceptKeywordAdd");
              dragBar       = Find<Border>(root, "dragBar");
              btnMinCaption = Find<Button>(root, "btnMin");
              btnMaxCaption = Find<Button>(root, "btnMax");
@@ -247,13 +207,12 @@ namespace Codepass
               if (lblAboutVersion != null)
                    lblAboutVersion.Text = "codepass v" + Updater.AppVersion;
                lblStorageError = Find<TextBlock>(root, "lblStorageError");
-               BuildSecretFields(root);
+               InitializeSmsPage(root);
                InitializeEmailPage(root);
+               InitializePrivacyPage(root);
               InitializeUsability(root);
-              InitializeResponsiveForms(pageSet);
               settingsScroll.SizeChanged += delegate { UpdateResponsiveForms(); };
               Loaded += delegate { UpdateResponsiveForms(); EnsureHistoryScroll(); if (historyDirty && activeSection == "history") RefreshHistory(); };
-             if (btnLock != null) btnLock.Click += delegate { LockWindow(); };
 
             // 顶栏拖动 + 窗口按钮
             if (dragBar != null)
@@ -269,13 +228,8 @@ namespace Codepass
             Wire(root, "btnMin", delegate { WindowState = WindowState.Minimized; });
             Wire(root, "btnClose", delegate { Close(); });
 
-             Wire(root, "btnDetect", delegate(object sender, RoutedEventArgs e) { DetectLocalIp(sender as Button); });
-             Wire(root, "btnTestPc", delegate { TestPcConnectivity(); });
-             Wire(root, "btnTestNtfy", delegate { TestNtfyConnectivity(); });
-             Wire(root, "btnGen", delegate { OnGeneratePhoneConfig(); });
              Wire(root, "btnImport", delegate { OnImport(); });
              Wire(root, "btnExport", delegate { OnExport(); });
-             Wire(root, "btnSecurity", delegate { ConfigureSecurity(); });
              Wire(root, "btnUnlock", delegate { TryUnlock(); });
               Wire(root, "btnGithub", delegate { OpenRepoPage(); });
                Wire(root, "btnUpdate", delegate { CheckUpdate(); });
@@ -287,12 +241,6 @@ namespace Codepass
                txtHistorySearch.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
                { if (e.Key == Key.Escape) { txtHistorySearch.Clear(); e.Handled = true; } };
                Wire(root, "btnDiagnostics", delegate { ShowDiagnostics(); });
-                 Wire(root, "btnAcceptKeywordAdd", delegate { AddAcceptKeywords(); });
-                 Wire(root, "btnAcceptKeywordDefault", delegate
-                 {
-                     if (MessageBox.Show(this, "恢复默认接收关键字（留空表示全部收取）？", "确认", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                     txtAcceptKeywords.Text = new Config().SmsAcceptKeywords; QueueSection(SettingsSection.SmsRules);
-                 });
                  Wire(root, "btnStorageRetry", delegate
                  {
                      if (!ApplySection(SettingsSection.EmailRules)) return;
@@ -327,11 +275,9 @@ namespace Codepass
 
               LoadValues();
               RefreshHistory();
-              WireAutoApply(root);
                txtHistoryRetention.LostFocus += delegate { QueueSection(SettingsSection.Retention); };
               txtHistoryRetention.KeyDown += delegate(object sender, KeyEventArgs e)
                { if (e.Key == Key.Return) { QueueSection(SettingsSection.Retention); e.Handled = true; } };
-               WireMultilineScrolling();
               SelectSection("history");
              if (cfg.LockOnOpen) LockWindow();
 #if CODEPASS_TEST
@@ -340,53 +286,6 @@ namespace Codepass
                  Loaded += delegate { CheckUpdate(); };
 #endif
         }
-
-         /// <summary>输入完成即应用：文本失焦/回车、勾选切换、下拉选择、密钥框失焦时自动保存。</summary>
-         void WireAutoApply(FrameworkElement root)
-        {
-               TextBox[] boxes = new TextBox[] { txtPort, txtPcIp, txtMin, txtMax, txtClear, txtSmsMaxLength,
-                    txtNtfyServer, txtNtfyTopic, txtFilterKeywords, txtFilterRegex, txtAcceptKeywords };
-            foreach (TextBox tb in boxes)
-            {
-                if (tb == null) continue;
-                tb.LostFocus += delegate(object sender, RoutedEventArgs e) { QueueSection(SectionFor((FrameworkElement)sender)); };
-                 tb.KeyDown += delegate(object s, KeyEventArgs e)
-                 {
-                     // 多行过滤/邮箱输入框用回车换行，失焦时自动保存；其他输入框回车立即保存。
-                     if (e.Key == Key.Return
-                          && s != txtFilterKeywords && s != txtFilterRegex && s != txtAcceptKeywords) QueueSection(SectionFor((FrameworkElement)s));
-                 };
-            }
-             if (chkTip != null) chkTip.Click += delegate { QueueSection(SettingsSection.SmsRules); };
-             if (chkStartup != null) chkStartup.Click += delegate { QueueSection(SettingsSection.Sms); };
-             if (chkAutoLock != null) chkAutoLock.Click += delegate { QueueSection(SettingsSection.Privacy); };
-               if (cmbPrivacy != null) cmbPrivacy.SelectionChanged += delegate { QueueSection(SettingsSection.Privacy); };
-               if (cmbEmailPrivacy != null) cmbEmailPrivacy.SelectionChanged += delegate { QueueSection(SettingsSection.Privacy); };
-               if (fldToken != null) fldToken.Committed += delegate { QueueSection(SettingsSection.Sms); };
-               if (fldNtfyToken != null) fldNtfyToken.Committed += delegate { QueueSection(SettingsSection.Ntfy); };
-              if (txtPcIp != null) txtPcIp.TextChanged += delegate { if (!loadingValues) autoPcIp = ""; };
-                if (txtAcceptKeywords != null) txtAcceptKeywords.TextChanged += delegate { RenderAcceptKeywordTags(); };
-               if (txtAcceptKeywordAdd != null)
-                {
-                    txtAcceptKeywordAdd.KeyDown += delegate(object s, KeyEventArgs e)
-                    {
-                        if (e.Key == Key.Return) { AddAcceptKeywords(); e.Handled = true; }
-                        if (e.Key == Key.Escape) { txtAcceptKeywordAdd.Clear(); txtAcceptKeywordAdd.Visibility = Visibility.Collapsed; e.Handled = true; }
-                    };
-                    // 收起条件：没有内容又失去焦点（有内容时保留输入框）。
-                    txtAcceptKeywordAdd.LostKeyboardFocus += delegate
-                    {
-                        if (txtAcceptKeywordAdd.Text.Length == 0) txtAcceptKeywordAdd.Visibility = Visibility.Collapsed;
-                    };
-                }
-         }
-
-         void WireMultilineScrolling()
-         {
-             TextBox[] boxes = { txtFilterKeywords, txtFilterRegex, txtAcceptKeywords };
-             foreach (TextBox box in boxes)
-                 if (box != null) box.PreviewMouseWheel += ScrollMultilineTextBox;
-         }
 
          static void ScrollMultilineTextBox(object sender, MouseWheelEventArgs e)
          {
@@ -415,77 +314,12 @@ namespace Codepass
             return o as T;
         }
 
-        // 保存表单原始位置，窄窗口只改变布局，不重新创建输入框或触发保存。
-        sealed class ResponsiveForm
-        {
-            internal Grid Grid;
-            internal GridLength LabelWidth;
-            internal readonly List<GridLength> Rows = new List<GridLength>();
-            internal readonly List<FormCell> Cells = new List<FormCell>();
-            internal bool Compact;
-        }
-
-        sealed class FormCell
-        {
-            internal FrameworkElement Element;
-            internal int Row, Column;
-            internal Thickness Margin;
-            internal HorizontalAlignment Align;
-        }
-
-        void InitializeResponsiveForms(DependencyObject node)
-        {
-            Grid grid = node as Grid;
-             if (grid != null && grid.ColumnDefinitions.Count == 2
-                 && grid.ColumnDefinitions[0].Width.IsAbsolute && grid.ColumnDefinitions[1].Width.IsStar)
-             {
-                grid.ColumnDefinitions[0].Width = new GridLength(150);
-                ResponsiveForm form = new ResponsiveForm { Grid = grid, LabelWidth = new GridLength(150) };
-                if (grid.RowDefinitions.Count == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                foreach (RowDefinition row in grid.RowDefinitions) { row.Height = GridLength.Auto; form.Rows.Add(GridLength.Auto); }
-                foreach (UIElement child in grid.Children)
-                {
-                    FrameworkElement element = child as FrameworkElement;
-                    if (element != null)
-                    {
-                        // 表单行的垂直位置只在这里决定：左列标签与右列输入框对齐到同一行中心。
-                        // 标签样式（FieldLabel）不得再自带 Height / Padding / Margin，否则会整体偏离。
-                        element.VerticalAlignment = VerticalAlignment.Top;
-                        element.Margin = Grid.GetColumn(element) == 0 ? new Thickness(0, 14, 14, 0) : new Thickness(0, 6, 0, 8);
-                        form.Cells.Add(new FormCell { Element = element, Row = Grid.GetRow(element), Column = Grid.GetColumn(element), Margin = element.Margin, Align = element.HorizontalAlignment });
-                    }
-                }
-                responsiveForms.Add(form);
-            }
-            foreach (object child in LogicalTreeHelper.GetChildren(node))
-                if (child is DependencyObject) InitializeResponsiveForms((DependencyObject)child);
-        }
-
         void UpdateResponsiveForms()
         {
             if (settingsScroll == null || settingsScroll.ActualWidth <= 0) return;
-             bool compact = settingsScroll.ActualWidth < 520;
-             UpdateSettingsFieldWidth(compact);
-             ArrangeSettingsCards(compact);
-            foreach (ResponsiveForm form in responsiveForms)
-            {
-                if (form.Compact == compact) continue;
-                form.Compact = compact;
-                form.Grid.ColumnDefinitions[0].Width = compact ? new GridLength(0) : form.LabelWidth;
-                form.Grid.RowDefinitions.Clear();
-                int rows = Math.Max(1, form.Rows.Count);
-                for (int i = 0; i < (compact ? rows * 2 : rows); i++)
-                    form.Grid.RowDefinitions.Add(new RowDefinition { Height = compact ? GridLength.Auto : form.Rows.Count == 0 ? GridLength.Auto : form.Rows[i] });
-                foreach (FormCell cell in form.Cells)
-                {
-                    Grid.SetColumn(cell.Element, compact ? 1 : cell.Column);
-                    Grid.SetRow(cell.Element, compact ? cell.Row * 2 + (cell.Column == 0 ? 0 : 1) : cell.Row);
-                    cell.Element.Margin = compact ? cell.Column == 0 ? new Thickness(0, 10, 0, 4) : new Thickness(0, 0, 0, 8) : cell.Margin;
-                    // 宽窗口靠右对齐（iOS 风格）；窄窗口标签移到上方，控件跟着回到左侧，勾选项随文字排列。
-                    cell.Element.HorizontalAlignment = compact && (cell.Align == HorizontalAlignment.Right || cell.Element is CheckBox)
-                        ? HorizontalAlignment.Left : cell.Align;
-                }
-            }
+            bool compact = settingsScroll.ActualWidth < 520;
+            UpdateSettingsFieldWidth(compact);
+            ArrangeSettingsCards(compact);
         }
 
 

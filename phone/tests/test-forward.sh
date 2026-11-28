@@ -79,6 +79,8 @@ if deliver_queue; then fail=$((fail+1)); else pass=$((pass+1)); fi
 check test "$(cat "$STATE")" = "$saved"
 # HTTP redirect must not count as delivery, even when curl exits zero.
 . "$SCRIPT"
+check test "$(extract_code 'Your Google verification code is G-920160')" = 920160
+check test "$(extract_code '920160 is your Google verification code')" = 920160
 PC_IP=192.0.2.1
 curl() { printf '302'; return 0; }
 if send_target lan1 '{}'; then fail=$((fail+1)); else pass=$((pass+1)); fi

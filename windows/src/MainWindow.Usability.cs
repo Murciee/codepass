@@ -28,9 +28,6 @@ namespace Codepass
             Wire(root, "btnMax", delegate { ToggleMaximize(); });
             Wire(root, "btnCopyLatest", delegate { if (lockOverlay.Visibility != Visibility.Visible) Program.CopyLatestCode(); });
             Wire(root, "btnNewRecords", delegate { RefreshHistory(); historyScroll.ScrollToTop(); Find<Button>(root, "btnNewRecords").Visibility = Visibility.Collapsed; });
-            Wire(root, "btnDisableLock", delegate { DisablePasswordLock(); });
-            Wire(root, "btnWebhook", delegate { ShowWebhookGuide(); });
-            Wire(root, "btnTestSms", delegate { SimulateTestMessage(false); });
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
                 if (lockOverlay.Visibility == Visibility.Visible) return;
@@ -45,11 +42,6 @@ namespace Codepass
                 if (!IsVisible) ReleaseHiddenResources();
                 else if (historyDirty && activeSection == "history") RefreshHistory();
             };
-            foreach (TextBox box in new TextBox[] { txtPort, txtPcIp, txtNtfyServer, txtNtfyTopic })
-                box.TextChanged += delegate { InvalidateNetworkTests(); };
-            fldToken.Changed += InvalidateNetworkTests; fldNtfyToken.Changed += InvalidateNetworkTests;
-            AddFieldErrors(root);
-            AddBlockErrors(root);
             AddCardErrors(root);
             InitializeFieldActionRows(root);
             InitializeSettingsCards(root);
@@ -105,7 +97,7 @@ namespace Codepass
         {
             CancellationTokenSource cancel = new CancellationTokenSource();
             if (ntfy) ntfyTestCancel = cancel; else pcTestCancel = cancel;
-            Button button = ntfy ? btnTestNtfy : btnTestPc;
+            Button button = ntfy ? smsPage.TestNtfyButton : smsPage.TestPcButton;
             SetTestButton(button, true, "取消测试"); SettingsFeedback("正在测试连接…", false);
             int version = networkDraftVersion;
             ThreadPool.QueueUserWorkItem(delegate
@@ -156,17 +148,7 @@ namespace Codepass
         /// <summary>电脑接收服务状态：绑定失败会自动重试，状态和实际监听地址都要显示出来，不能只写在日志里。</summary>
         void UpdatePcReceiverStatus()
         {
-            if (lblPcStatus == null) return;
-            ConnectionState state = RuntimeStatus.Http;
-            string bound = Program.Http == null || Program.Http.BoundEndpoint == null ? "" : Program.Http.BoundEndpoint;
-            // 配置了局域网地址和令牌却只监听本机（地址非法时会被降级）时服务其实不可达，不能显示成“正常”。
-            bool unreachable = state == ConnectionState.Ready && bound.StartsWith("127.0.0.1", StringComparison.Ordinal)
-                && cfg.Token.Length > 0 && cfg.PcIp.Trim().Length > 0;
-            lblPcStatus.Text = unreachable ? "接收服务：仅本机监听，手机无法连接"
-                : "接收服务：" + RuntimeStatus.ConnectionText(state)
-                    + (state == ConnectionState.Ready && bound.Length > 0 ? " · " + bound : "");
-            if (unreachable || state == ConnectionState.Retrying || state == ConnectionState.Failed) lblPcStatus.Foreground = Brushes.Firebrick;
-            else lblPcStatus.ClearValue(TextBlock.ForegroundProperty);
+            if (smsPage != null) smsPage.UpdatePcReceiverStatus();
         }
 
         void UpdateCompactShell()
@@ -224,7 +206,7 @@ namespace Codepass
                     card.Cursor = Cursors.Hand;
                     card.MouseLeftButtonUp += delegate(object sender, MouseButtonEventArgs e)
                     {
-                        if (!target.IsEnabled || IsInside(e.OriginalSource, target)) return;
+                        if (!target.IsEnabled || IsInsideButton(e.OriginalSource)) return;
                         target.IsChecked = !(target.IsChecked == true);
                     };
                 }
@@ -276,12 +258,12 @@ namespace Codepass
                 if (child is DependencyObject) { CheckBox found = FindCheckBox((DependencyObject)child); if (found != null) return found; }
             return null;
         }
-        static bool IsInside(object source, DependencyObject target)
+        static bool IsInsideButton(object source)
         {
             DependencyObject node = source as DependencyObject;
             while (node != null)
             {
-                if (object.ReferenceEquals(node, target)) return true;
+                if (node is System.Windows.Controls.Primitives.ButtonBase) return true;
                 node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
             }
             return false;
@@ -337,62 +319,6 @@ namespace Codepass
             action.Margin = stacked ? new Thickness(0, 10, 0, 0) : new Thickness(12, 0, 0, 0);
             action.VerticalAlignment = VerticalAlignment.Center;
         }
-        void AddFieldErrors(DependencyObject node)
-        {
-            // 标签和编辑框建立自动化名称；错误使用同行下方的说明，不覆盖草稿。
-            Grid grid = node as Grid;
-            if (grid != null && grid.ColumnDefinitions.Count == 2 && grid.ColumnDefinitions[0].Width.IsAbsolute)
-            {
-                List<FrameworkElement> fields = new List<FrameworkElement>();
-                foreach (UIElement child in grid.Children) if (child is FrameworkElement) fields.Add((FrameworkElement)child);
-                foreach (FrameworkElement field in fields)
-                {
-                    if (Grid.GetColumn(field) != 1 || (!(field is TextBox) && field.Name != "emailAuthHost")) continue;
-                    TextBlock label = null;
-                    foreach (FrameworkElement candidate in fields)
-                        if (candidate is TextBlock && Grid.GetColumn(candidate) == 0 && Grid.GetRow(candidate) == Grid.GetRow(field)) label = (TextBlock)candidate;
-                    if (label != null) AutomationProperties.SetName(field, label.Text);
-                    TextBlock error = new TextBlock { Foreground = Brushes.Firebrick, FontSize = 12, TextWrapping = TextWrapping.Wrap,
-                        Visibility = Visibility.Collapsed, Margin = new Thickness(0, 3, 0, 4) };
-                    int row = Grid.GetRow(field); Thickness margin = field.Margin;
-                    HorizontalAlignment align = field.HorizontalAlignment;
-                    grid.Children.Remove(field);
-                    // 外层容器接管对齐方式（宽窗口贴右、窄窗口回到左侧），字段本身只填满容器。
-                    StackPanel wrapper = new StackPanel { Margin = margin, HorizontalAlignment = align };
-                    field.Margin = new Thickness(0); field.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    Grid.SetRow(wrapper, row); Grid.SetColumn(wrapper, 1);
-                    wrapper.Children.Add(field); wrapper.Children.Add(error); grid.Children.Add(wrapper);
-                    if (row < grid.RowDefinitions.Count) grid.RowDefinitions[row].Height = GridLength.Auto;
-                    fieldErrors[field] = error;
-                }
-            }
-            List<DependencyObject> children = new List<DependencyObject>();
-            foreach (object child in LogicalTreeHelper.GetChildren(node)) if (child is DependencyObject) children.Add((DependencyObject)child);
-            foreach (DependencyObject child in children) AddFieldErrors(child);
-        }
-        /// <summary>“标签在上”的多行字段块（Tag=LabelBlock）同样提供同行下方的错误提示与自动化名称。</summary>
-        void AddBlockErrors(DependencyObject node)
-        {
-            Panel panel = node as Panel;
-            if (panel != null && object.Equals(panel.Tag, "LabelBlock"))
-            {
-                TextBlock label = null; TextBox field = null;
-                foreach (UIElement child in panel.Children)
-                {
-                    if (label == null && child is TextBlock) label = (TextBlock)child;
-                    else if (field == null && child is TextBox) field = (TextBox)child;
-                }
-                if (label != null && field != null && !fieldErrors.ContainsKey(field))
-                {
-                    AutomationProperties.SetName(field, label.Text);
-                    panel.Children.Add(MakeError());
-                    fieldErrors[field] = (TextBlock)panel.Children[panel.Children.Count - 1];
-                }
-            }
-            List<DependencyObject> children = new List<DependencyObject>();
-            foreach (object child in LogicalTreeHelper.GetChildren(node)) if (child is DependencyObject) children.Add((DependencyObject)child);
-            foreach (DependencyObject child in children) AddBlockErrors(child);
-        }
         static TextBlock MakeError()
         {
             return new TextBlock { Foreground = Brushes.Firebrick, FontSize = 12, TextWrapping = TextWrapping.Wrap,
@@ -443,7 +369,8 @@ namespace Codepass
         void ShowWebhookGuide()
         {
             if (!ApplySection(SettingsSection.Sms)) return;
-            string ip = txtPcIp.Text.Trim();
+            TextBox pcIpBox = Find<TextBox>((FrameworkElement)Content, "txtPcIp");
+            string ip = pcIpBox != null ? pcIpBox.Text.Trim() : "";
             CodepassDialog.CreateWebhookGuide(this, "http://" + ip + ":" + cfg.Port + "/sms").ShowDialog();
         }
     }

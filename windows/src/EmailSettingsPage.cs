@@ -27,16 +27,16 @@ namespace Codepass
         readonly Func<Config, CancellationToken, string> testConnection;
         readonly List<FieldBinding> fields = new List<FieldBinding>();
         readonly Border[] cards;
-        readonly TextBox txtEmailServer, txtEmailAccount, txtEmailKeywords, txtEmailSenders, txtEmailKeywordAdd, txtEmailSubjectPreview;
+        readonly TextBox txtEmailServer, txtEmailAccount, txtEmailKeywords, txtEmailSenders, txtEmailSubjectPreview;
         readonly CheckBox chkEmail, chkQqPopup;
         readonly ComboBox cmbEmailProvider;
         readonly SecretField fldEmailAuth;
-        readonly StackPanel emailAuthHost;
-        readonly WrapPanel emailKeywordTags;
-        readonly TextBlock emailAuthHint, emailProviderHint, lblEmailPreviewResult, lblEmailTestResult, lblQqStatus;
-        readonly Button btnEmailTest, btnEmailAuthHelp, btnEmailGuide;
-        readonly Brush faint = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : new SolidColorBrush(Color.FromRgb(0x61, 0x61, 0x61));
-        readonly Brush accent = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : new SolidColorBrush(Color.FromRgb(0x00, 0x78, 0xD4));
+        readonly StackPanel emailAuthHost, emailRuntimeActions;
+        readonly KeywordTagBar keywordTagBar;
+        readonly TextBlock emailAuthHint, emailProviderHint, lblEmailPreviewResult, lblEmailTestResult, lblQqStatus, lblEmailRuntime;
+        readonly Button btnEmailTest, btnEmailAuthHelp, btnEmailGuide, btnEmailCheckNow;
+        readonly Brush faint = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : DialogChrome.Brush(0x61, 0x61, 0x61);
+        readonly Brush warningBrush = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : DialogChrome.Brush(0x9A, 0x5B, 0x00);
         bool loading, warnedAuthUndecryptable;
         int emailDraftVersion;
         CancellationTokenSource emailTestCancel;
@@ -45,6 +45,7 @@ namespace Codepass
         internal event Action<string> ToastRequested;
         internal event Action<string> FeedbackRequested;
         internal event Action SimulateRequested;
+        internal event Action CheckNowRequested;
 
         internal EmailSettingsPage(FrameworkElement root, Config cfg, Func<bool> canPresent,
             Func<Config> readConnection, Func<Config, CancellationToken, string> testConnection)
@@ -54,10 +55,13 @@ namespace Codepass
             cards = new Border[] { Find<Border>("cardEmail"), Find<Border>("cardEmailFilters"), Find<Border>("cardQqPopup") };
             txtEmailServer = Find<TextBox>("txtEmailServer"); txtEmailAccount = Find<TextBox>("txtEmailAccount");
             txtEmailKeywords = Find<TextBox>("txtEmailKeywords"); txtEmailSenders = Find<TextBox>("txtEmailSenders");
-            txtEmailKeywordAdd = Find<TextBox>("txtEmailKeywordAdd"); txtEmailSubjectPreview = Find<TextBox>("txtEmailSubjectPreview");
+            txtEmailSubjectPreview = Find<TextBox>("txtEmailSubjectPreview");
             chkEmail = Find<CheckBox>("chkEmail"); chkQqPopup = Find<CheckBox>("chkQqPopup");
             cmbEmailProvider = Find<ComboBox>("cmbEmailProvider"); emailAuthHost = Find<StackPanel>("emailAuthHost");
-            emailKeywordTags = Find<WrapPanel>("emailKeywordTags"); emailAuthHint = Find<TextBlock>("emailAuthHint");
+            emailRuntimeActions = root.FindName("emailRuntimeActions") as StackPanel;
+            lblEmailRuntime = root.FindName("lblEmailRuntime") as TextBlock;
+            btnEmailCheckNow = root.FindName("btnEmailCheckNow") as Button;
+            emailAuthHint = Find<TextBlock>("emailAuthHint");
             emailProviderHint = Find<TextBlock>("emailProviderHint"); lblEmailPreviewResult = Find<TextBlock>("lblEmailPreviewResult");
             lblEmailTestResult = Find<TextBlock>("lblEmailTestResult"); lblQqStatus = Find<TextBlock>("lblQqStatus");
             btnEmailTest = Find<Button>("btnEmailTest"); btnEmailAuthHelp = Find<Button>("btnEmailAuthHelp");
@@ -65,6 +69,13 @@ namespace Codepass
             fldEmailAuth = new SecretField(root.Resources["InnerPassword"] as Style,
                 root.Resources["InnerInput"] as Style, root.Resources["InlineIconBtn"] as Style);
             fldEmailAuth.Attach(emailAuthHost);
+
+            keywordTagBar = new KeywordTagBar(txtEmailKeywords, Find<WrapPanel>("emailKeywordTags"),
+                Find<TextBox>("txtEmailKeywordAdd"), Find<Button>("btnEmailKeywordAdd"),
+                MailRules.NormalizeLines,
+                delegate { Save(SettingsSection.EmailRules); },
+                delegate(string error) { Toast("主题关键词无效：" + error); },
+                UpdatePreview);
 
             Bind("email_enabled", "chkEmail", "启用邮箱接收");
             Bind("email_server", "txtEmailServer", "IMAP 服务器");
@@ -87,16 +98,7 @@ namespace Codepass
                 ApplyProviderPreset(); Feedback("邮箱连接草稿已修改 · 测试后点击保存连接");
             };
             txtEmailServer.TextChanged += delegate { if (!loading) RefreshHints(); };
-            txtEmailKeywords.TextChanged += delegate { if (!loading) RenderKeywordTags(); };
             txtEmailSubjectPreview.TextChanged += delegate { UpdatePreview(); };
-            txtEmailKeywordAdd.KeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.Key == Key.Return) { AddKeywords(); e.Handled = true; }
-                if (e.Key == Key.Escape) { txtEmailKeywordAdd.Clear(); txtEmailKeywordAdd.Visibility = Visibility.Collapsed; e.Handled = true; }
-            };
-            txtEmailKeywordAdd.LostKeyboardFocus += delegate
-            { if (txtEmailKeywordAdd.Text.Length == 0) txtEmailKeywordAdd.Visibility = Visibility.Collapsed; };
-            Find<Button>("btnEmailKeywordAdd").Click += delegate { AddKeywords(); };
             Find<Button>("btnEmailKeywordDefault").Click += delegate
             {
                 if (CodepassDialog.Show(Window.GetWindow(root), "恢复默认主题关键词？", "确认", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
@@ -105,6 +107,8 @@ namespace Codepass
             };
             Find<Button>("btnEmailSave").Click += delegate { Save(SettingsSection.Email); };
             Find<Button>("btnTestEmail").Click += delegate { if (SimulateRequested != null) SimulateRequested(); };
+            if (btnEmailCheckNow != null)
+                btnEmailCheckNow.Click += delegate { if (CheckNowRequested != null) CheckNowRequested(); };
             btnEmailTest.Click += delegate { TestConnection(); };
             btnEmailAuthHelp.Click += delegate
             {
@@ -192,7 +196,7 @@ namespace Codepass
                 { warnedAuthUndecryptable = true; Toast("邮箱授权码已失效（换机或换了 Windows 账户），请重新填写"); }
             }
             finally { loading = false; }
-            RefreshHints(); RenderKeywordTags();
+            RefreshHints(); keywordTagBar.Render();
         }
 
         internal SettingsSection SectionFor(FrameworkElement control)
@@ -244,7 +248,9 @@ namespace Codepass
         void InvalidateConnection()
         {
             if (loading) return;
-            CancelTests(); lblEmailTestResult.Text = "连接草稿已修改；请重新测试并保存";
+            CancelTests();
+            lblEmailTestResult.Foreground = warningBrush;
+            lblEmailTestResult.Text = "连接草稿未保存 · 测试通过后请点击右侧「保存连接」";
             Feedback("邮箱连接尚未保存 · 可先测试，再保存连接");
         }
 
@@ -280,48 +286,11 @@ namespace Codepass
             emailProviderHint.Text = gmail ? "Gmail：开启两步验证后生成应用密码。"
                 : provider >= 0 && provider <= 2 ? "QQ / 163 / 126：开启 IMAP 后获取授权码。" : "使用 IMAP 授权码或应用密码。";
             btnEmailAuthHelp.Visibility = btnEmailGuide.Visibility = gmail ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        static List<string> KeywordList(string text)
-        {
-            List<string> list = new List<string>(); HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string line in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
-            { string value = line.Trim(); if (value.Length > 0 && seen.Add(value)) list.Add(value); }
-            return list;
-        }
-
-        void RenderKeywordTags()
-        {
-            emailKeywordTags.Children.Clear(); UpdatePreview();
-            foreach (string keyword in KeywordList(txtEmailKeywords.Text))
+            if (!ConnectionDirty && lblEmailTestResult.Foreground == warningBrush)
             {
-                string value = keyword;
-                Border chip = new Border { Background = new SolidColorBrush(Color.FromRgb(0xE8, 0xF2, 0xFC)), CornerRadius = new CornerRadius(12),
-                    Padding = new Thickness(10, 2, 6, 2), Margin = new Thickness(0, 0, 6, 6) };
-                StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
-                content.Children.Add(new TextBlock { Text = value, Foreground = accent, FontSize = 13,
-                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 250, ToolTip = value });
-                Button remove = new Button { Content = "×", Width = 24, Height = 24, FontSize = 16,
-                    Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = faint,
-                    Cursor = Cursors.Hand, ToolTip = "移除关键词", Margin = new Thickness(4, 0, 0, 0) };
-                System.Windows.Automation.AutomationProperties.SetName(remove, "移除关键词 " + value);
-                remove.Click += delegate
-                {
-                    List<string> words = KeywordList(txtEmailKeywords.Text); words.Remove(value);
-                    txtEmailKeywords.Text = string.Join("\n", words.ToArray()); Save(SettingsSection.EmailRules);
-                };
-                content.Children.Add(remove); chip.Child = content; emailKeywordTags.Children.Add(chip);
+                lblEmailTestResult.Text = "";
+                lblEmailTestResult.Foreground = faint;
             }
-        }
-
-        void AddKeywords()
-        {
-            if (txtEmailKeywordAdd.Visibility != Visibility.Visible)
-            { txtEmailKeywordAdd.Visibility = Visibility.Visible; txtEmailKeywordAdd.Focus(); return; }
-            string text = string.Join("\n", KeywordList(txtEmailKeywords.Text + "\n" + txtEmailKeywordAdd.Text).ToArray());
-            string normalized, error;
-            if (!MailRules.NormalizeLines(text, out normalized, out error)) { Toast("主题关键词无效：" + error); return; }
-            txtEmailKeywords.Text = normalized; txtEmailKeywordAdd.Clear(); Save(SettingsSection.EmailRules);
         }
 
         void UpdatePreview()
@@ -336,18 +305,42 @@ namespace Codepass
         {
             lblQqStatus.Text = !configured ? "请先配置并启用邮箱" : !cfg.QqPopupEnabled ? "联动已关闭" : "监测中 · 最近提醒 " + lastSignal;
             chkQqPopup.IsEnabled = configured;
+            if (emailRuntimeActions != null) emailRuntimeActions.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+            if (lblEmailRuntime != null)
+            {
+                if (!configured)
+                {
+                    lblEmailRuntime.Text = "";
+                    lblEmailRuntime.ClearValue(TextBlock.ForegroundProperty);
+                }
+                else
+                {
+                    string status = EmailWatcher.Status ?? "尚未连接";
+                    string folder = EmailWatcher.FolderStatus ?? "";
+                    string mail = EmailWatcher.LastMailResult ?? "";
+                    string summary = EmailWatcher.RecentSummary ?? "";
+                    List<string> parts = new List<string>();
+                    parts.Add(status);
+                    if (folder.Length > 0 && folder != "等待检查") parts.Add("分类目录：" + folder);
+                    if (mail.Length > 0) parts.Add(mail);
+                    else if (summary.Length > 0) parts.Add(summary);
+                    lblEmailRuntime.Text = string.Join(" · ", parts.ToArray());
+                    if (status.Contains("失败") || status.Contains("重试")) lblEmailRuntime.Foreground = Brushes.Firebrick;
+                    else lblEmailRuntime.ClearValue(TextBlock.ForegroundProperty);
+                }
+            }
         }
 
         void TestConnection()
         {
-            if (emailTestCancel != null) { CancelTests(); lblEmailTestResult.Text = "连接测试已取消"; return; }
+            if (emailTestCancel != null) { CancelTests(); lblEmailTestResult.Foreground = faint; lblEmailTestResult.Text = "连接测试已取消"; return; }
             Config identity = readConnection();
             if (identity == null) return;
             if (identity.EmailAccount.Length == 0 || identity.EmailServer.Length == 0 || identity.EmailPasswordRequired || identity.EmailAuth.Length == 0)
             { Toast("请先填写完整邮箱和 IMAP 授权码 / 应用专用密码"); return; }
             CancellationTokenSource cancel = new CancellationTokenSource(); emailTestCancel = cancel;
             int version = emailDraftVersion;
-            btnEmailTest.Content = "取消测试"; lblEmailTestResult.Text = "正在测试认证与只读收件箱连接…";
+            btnEmailTest.Content = "取消测试"; lblEmailTestResult.Foreground = faint; lblEmailTestResult.Text = "正在测试认证与只读收件箱连接…";
             Thread worker = new Thread(delegate()
             {
                 OperationResult result;

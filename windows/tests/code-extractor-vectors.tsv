@@ -1,0 +1,12 @@
+# Shared CodeExtractor regression vectors (TAB-separated: id<TAB>min<TAB>max<TAB>expected<TAB>escaped_text)
+google_g_prefix	4	8	920160	Your Google verification code is G-920160
+google_leading_code	4	8	920160	920160 is your Google verification code.
+google_leading_g_prefix	4	8	920160	G-920160 is your Google verification code.
+google_recovery_email_with_qq_number	4	8	920160	Dear Google User,\nWe received a request to access your Google Account 12345678@qq.com through your email address. Your Google verification code is:\n\n920160\n\nYou received this message because this email address is listed as the recovery email for 12345678@qq.com.
+traditional_google_code	4	8	482910	\u60A8\u7684 Google \u9A57\u8B49\u78BC\u70BA G-482910\uFF0C\u8ACB\u52FF\u8F49\u767C\u7D66\u4ED6\u4EBA\u3002
+single_use_code	4	8	738291	Your single-use code is: 738291
+confirmation_code	4	8	516273	Use confirmation code 516273 to complete sign-in.
+email_address_not_fallback	4	8	NONE	Please contact 654321@qq.com for account support.
+url_digits_not_fallback	4	8	NONE	Visit https://example.com/123456 for details.
+url_plus_real_code	4	8	920160	Open https://example.com/123456 or enter verification code 920160
+antifraud_informational_sms	4	8	NONE	\u3010\u4E2D\u56FD\u8054\u901A\u3011\u6E29\u99A8\u63D0\u793A\uFF1A\u8BF7\u8B66\u60D5\u7535\u4FE1\u7F51\u7EDC\u8BC8\u9A97\uFF0C\u5207\u52FF\u5411\u964C\u751F\u4EBA\u8F6C\u8D26\u6C47\u6B3E\u6216\u900F\u9732\u94F6\u884C\u5361\u4FE1\u606F\uFF0C\u5982\u9047\u53EF\u7591\u60C5\u51B5\u8BF7\u53CA\u65F6\u81F4\u753510010\u621696110\u3002
